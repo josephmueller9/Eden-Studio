@@ -33,6 +33,7 @@ machine).
 | --- | --- |
 | `packages/core/test/foundation.test.ts` | projects start empty; one adaptive question at a time; systems only recommended; prerequisites explain instead of block; dependents listed before deleting; undo/redo; portable round trip with binary assets; newer schema refused untouched; three-way merge and conflicts (incl. delete versus edit) |
 | `packages/core/test/geometry.test.ts` | boolean operations, offsets, areas, holes |
+| `packages/core/test/heroes-acceptance.test.ts` | **developer acceptance** on the real Heroes of Eden map with the developer's answers (skipped when `examples/maps/private/heroes-of-eden.png` is absent; the image is not published): crop excludes the legend, every color has a meaning, corner arcs and the striped DRAGON emblem corrected by region, camps told apart from turrets by the ground around them, every question answered; 13 + 13 turrets, 12 camps, 12 lanterns, 4 entrances, 2 bosses at MAGISTER and DRAGON (within 2 m), 180° symmetry within 4 m (hand-drawn), > 97 % of the map covered |
 | `packages/core/test/import-drawings.test.ts` | boundary lines split between areas with no gap (and a gap without that answer), a color merged as detail, region answers override colors, an emblem in several pieces becomes one objective with ground under it, its label asked about, a ring around a turret asked about (a wide area is not), crop suggested for a page with a legend and not for full-image maps, crops clamped, the page-style test map: 4 turrets, 1 objective, 2 walls, > 99.5 % ground, reference placement |
 | `packages/core/test/import.test.ts` | tracing (holes, diagonals), color clusters and regions, every unassigned color asked, proportions preserved, entity marks to centroids, suggestions never applied, both representative MOBA maps: 6 + 6 turrets mirrored within 1 m, 4 camps, 2 spawns, wall area within 10 %, ground continues under markers |
 | `packages/core/test/edit.test.ts` | paint/merge/paint-over, erase, fill, zones, hit testing and transforms, guided ghosts change nothing until accepted, overrides and deviation reports, automatic mode, mirrored paint/erase/paths, off mode |
@@ -54,7 +55,7 @@ machine).
 | --- | --- |
 | `journey.spec.ts` | guided MOBA setup, Smart Map Import of the clean test map with color meanings, entity property override, saving a template, lane path and minion spawner, a rule from a recipe, browser playtest: walking, walls, monsters, minions |
 | `importCorrections.spec.ts` | hand-drawn map: every color must be decided, a single region corrected by hand, noise confirmed, layout preserved, every decision recorded |
-| `importDrawing.spec.ts` | map drawn on a page (`moba-page.png`): "use only the framed map?" asked and answered, boundary lines and details chosen per color, label-in-emblem and turret-ring questions answered in batches, 4 turrets, 1 objective, 2 walls, the legend left out, the stored image placed to line up |
+| `importDrawing.spec.ts` | box selection of several regions given one meaning (an emblem's pieces and label); map drawn on a page (`moba-page.png`): "use only the framed map?" asked and answered, boundary lines and details chosen per color, label-in-emblem and turret-ring questions answered in batches, 4 turrets, 1 objective, 2 walls, the legend left out, the stored image placed to line up |
 | `mapEditing.spec.ts` | brush, rectangle, guided 180° ghost accepted and overridden, entities with team mapping, move with resync suggestion, resize, erase, undo/redo, close and reopen without loss |
 | `mobile.spec.ts` (Pixel 7) | phone layout, bottom navigation, guided setup, touch drawing, pinch zoom, pan, inspector sheet, undo |
 | `offline.spec.ts` | the studio reloads, opens the map designer and saves edits with the network off |
@@ -98,9 +99,9 @@ maps in `examples/maps`, and nothing here claims validation against the real map
 | --- | --- | --- | --- |
 | 1 | Open Eden Studio on desktop or mobile | Verified (desktop and emulated phone) | all specs (1440×900); `mobile.spec` (Pixel 7). A physical phone uses the sync server's network link (README) and was not available here. |
 | 2 | Create a project through guided questions | Verified | `journey`, `mobile`, `foundation.test` |
-| 3 | Import a color-coded map | Verified (test maps) | `journey` (clean map), `importCorrections` (hand-drawn), `importDrawing` (map on a page with legend, boundary lines, emblem), `import.test`, `import-drawings.test` |
+| 3 | Import a color-coded map | Verified, including the developer's Heroes of Eden map (`heroes-acceptance.test`) | `journey` (clean map), `importCorrections` (hand-drawn), `importDrawing` (map on a page with legend, boundary lines, emblem), `import.test`, `import-drawings.test` |
 | 4 | Assign meaning to colors | Verified | `journey`, `importCorrections` |
-| 5 | Correct ambiguous regions | Verified | `importCorrections`, `importDrawing`, `import.test`, `import-drawings.test` |
+| 5 | Correct ambiguous regions | Verified (test maps and the Heroes of Eden map) | `heroes-acceptance`, `importCorrections`, `importDrawing`, `import.test`, `import-drawings.test` |
 | 6 | Continue editing the imported map | Verified | `journey` (template, lane, spawner on the imported map), `example.spec` |
 | 7 | Draw, erase, move and resize | Verified | `mapEditing`, `mobile`, `edit.test` |
 | 8 | Place structures and spawn points | Verified | `mapEditing`, `journey`, `unity.spec` |

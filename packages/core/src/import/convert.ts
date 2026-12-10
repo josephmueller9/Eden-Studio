@@ -85,6 +85,13 @@ export function listAmbiguities(
   }
   const catById = new Map(categories.map((c) => [c.id, c]));
   const outlines = markerOutlines(analysis, assignments, catById);
+  // typical size of the marks of each entity category, to notice specks far smaller than the rest
+  const markSizes = new Map<string, number[]>();
+  for (const r of analysis.regions) {
+    const id = assignments.regions[r.id] ?? assignments.colors[r.clusterId];
+    if (catById.get(id ?? '')?.kind === 'entity') markSizes.set(id!, [...(markSizes.get(id!) ?? []), r.pixelCount]);
+  }
+  const typicalMark = new Map([...markSizes].map(([id, sizes]) => [id, [...sizes].sort((x, y) => x - y)[Math.floor(sizes.length / 2)]]));
   for (const r of analysis.regions) {
     if (assignments.regions[r.id]) continue;
     const ring = outlines.get(r.index);
@@ -103,7 +110,22 @@ export function listAmbiguities(
     }
     const catId = assignments.colors[r.clusterId];
     const cat = catId ? catById.get(catId) : undefined;
-    if (cat && cat.kind === 'entity') continue; // small marks are expected for entities
+    if (cat && cat.kind === 'entity') {
+      // small marks are expected for entities; a speck far smaller than the other marks of its kind, not touching
+      // one of them, is more likely a stray pixel (anti-aliasing, a detail of another drawing) than an entity
+      const typical = typicalMark.get(catId!) ?? 0;
+      if (r.pixelCount < analysis.settings.minRegionPixels && r.pixelCount < 0.25 * typical && !touchesSameCategory(analysis, assignments, r, catId!)) {
+        out.push({
+          kind: 'small-region',
+          regionId: r.id,
+          clusterId: r.clusterId,
+          pixelCount: r.pixelCount,
+          suggestion: 'merge',
+          message: `A tiny ${cat.name.toLowerCase()} mark (${r.pixelCount} px, most are about ${typical} px) was found. Is it noise?`,
+        });
+      }
+      continue;
+    }
     if (catId === IGNORE || catId === MERGE || catId === OUTLINE) continue;
     // something drawn inside a marker (a label, a detail of an emblem) is most likely part of the marker
     const marker = cat ? markerAround(analysis, assignments, catById, r) : undefined;
@@ -200,6 +222,13 @@ export function splitOutlines(analysis: ImportAnalysis, assignments: ImportAssig
     }
   }
   return map;
+}
+
+function touchesSameCategory(analysis: ImportAnalysis, assignments: ImportAssignments, region: ImportRegion, categoryId: string): boolean {
+  for (const ri of borderCounts(analysis, region, analysis.regionMap).counts.keys()) {
+    if (effectiveRegionCategory(analysis, assignments, analysis.regions[ri]) === categoryId) return true;
+  }
+  return false;
 }
 
 function article(name: string): string {

@@ -279,6 +279,35 @@ would be marked region by region or placed after import).
 New test map `examples/maps/moba-page.png` (generated, not the developer's map) covers all of this;
 `import-drawings.test.ts` and `importDrawing.spec.ts` test it.
 
+### Heroes of Eden map: import acceptance (2026-12-10)
+
+The developer answered what each mark means (recorded in `packages/core/test/heroes-acceptance.test.ts`):
+turrets (red / cyan on the lanes), monster camps (red in the jungle), lanterns (yellow), decoration (corner
+arcs), brush (green), walkable river (blue band), bosses (MAGISTER, DRAGON), entrances (magenta).
+
+Result with those answers: 13 red and 13 blue turrets, 12 camps, 12 lanterns, 4 entrances and 2 bosses,
+matching a count by eye on the image; turrets, camps and lanterns map onto each other under 180° rotation
+within 4 m (the map is hand-drawn); boundary lines leave no gaps; the legend is left out; more than 97 % of
+the map is covered. The DRAGON emblem sits on the river where the jungle meets it; the ground under it is
+filled with the jungle around it (both walkable).
+
+Found and fixed on the way:
+- Box selection in the import wizard: several regions at once (the DRAGON emblem is drawn as ~70 stripes).
+  A region is selected when it lies entirely inside the box; selecting by centre picked up the long
+  boundary-line network whose centre happened to fall inside.
+- A speck of an entity color far smaller than the other marks of its kind (4 px of emblem red inside a
+  corner arc became a third boss) is now asked about.
+- New entity type `capture-point` for the lanterns, configurable (hits to claim 3, spells count no,
+  can be claimed back yes, vision radius). Not executable yet: it needs vision, which is planned
+  (`ROADMAP.md`). Brush is stored as `grove` zones, also marked planned. This follows rule 14.
+
+Decisions:
+- The map image is the developer's work: it is kept out of the public repository
+  (`examples/maps/private/`, ignored by git) until the developer says it may be published. The test is
+  skipped where the image is absent.
+- Not done yet: player spawns and minion lanes are not drawn on the map; the developer places them, then
+  the map can be generated and played in Unity.
+
 ### Hosted copy for phone and desktop (2026-12-10)
 
 The developer asked for one link that installs on a phone like an app, and one easy launcher on the

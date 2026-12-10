@@ -77,3 +77,71 @@ test('import a map drawn on a page: crop, boundary lines, emblem and outlined ma
   expect(map.reference.width).toBeGreaterThan(map.width);
   await page.screenshot({ path: 'test-results/page-import.png' });
 });
+
+/**
+ * Several regions at once: an emblem drawn as many pieces is selected with a box and given one meaning.
+ */
+test('select several regions with a box and give them one meaning', async ({ page }) => {
+  const id = await createProject(page, 'Box import');
+  await answerQuestions(page, { genre: 'moba' });
+  await page.goto(projectUrl(id, 'map'));
+  await page.getByTestId('create-map-import').click();
+  await page.getByTestId('import-file-input').setInputFiles(join(MAPS, 'moba-page.png'));
+  await page.getByTestId('import-analyze').click();
+  await expect(page.getByTestId('import-crop-question')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('import-crop-yes').click();
+  await expect(page.getByTestId('import-crop-active')).toBeVisible({ timeout: 30_000 });
+  const meaning: Record<string, string> = {
+    '#7fc97f': 'Walkable ground',
+    '#fce5c5': 'Road',
+    '#1e3d53': 'Boundary line between areas (not a wall)',
+    '#101415': 'Wall',
+    '#f46b69': 'Objective',
+    '#951918': 'Part of the drawing around it (shading, details, text)',
+    '#08def9': 'Turret',
+    '#ffffff': 'Ignore (background, legend)',
+  };
+  for (const [color, label] of Object.entries(meaning)) {
+    await page.locator(`[data-testid=import-color-row][data-color="${color}"]`).getByTestId('import-color-category').selectOption({ label });
+  }
+
+  // the emblem (centre 170, 300 on the 600 px page; radius 40) inside the crop (57, 37): drag a box around it
+  await page.getByTestId('import-box-mode').click();
+  const canvas = page.getByTestId('import-preview-canvas');
+  const box = (await canvas.boundingBox())!;
+  const crop = { x: 57, y: 37, w: 487, h: 467 };
+  const at = (px: number, py: number) => ({ x: box.x + ((px - crop.x) / crop.w) * box.width, y: box.y + ((py - crop.y) / crop.h) * box.height });
+  const from = at(124, 254);
+  const to = at(216, 346);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.up();
+  const panel = page.getByTestId('multi-region-panel');
+  await expect(panel).toBeVisible();
+  const selected = Number(/(\d+) regions selected/.exec(await panel.innerText())![1]);
+  expect(selected).toBeGreaterThanOrEqual(8); // two red pieces, the dark-red ring, five letters
+  await panel.getByTestId('multi-region-assign').selectOption({ label: 'Objective' });
+
+  // the letters are now part of the objective: no questions about them
+  await page.getByTestId('import-to-check').click();
+  const check = page.getByTestId('import-check');
+  await expect(check).toBeVisible();
+  await expect(check.getByTestId('answer-inside-marker')).toHaveCount(0);
+  await page.getByTestId('merge-all-rings').click();
+  if (await page.getByTestId('merge-all-small').count()) await page.getByTestId('merge-all-small').click();
+  for (const ack of ['ack-unmatched-pixels', 'ack-blend-colors']) {
+    const b = page.getByTestId(ack);
+    if (await b.count()) await b.click();
+  }
+  await page.getByTestId('import-to-preview').click();
+  await expect(page.getByTestId('import-preview-step')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('import-apply').click();
+  await expect(page.getByTestId('import-wizard')).toHaveCount(0);
+  await waitSaved(page);
+  const map = (await storedProject(page, id)).maps[0];
+  expect(map.entities.filter((e: any) => e.typeId === 'objective')).toHaveLength(1);
+  expect(map.shapes.filter((s: any) => s.categoryId === 'cat_wall')).toHaveLength(2);
+  expect(Object.values(map.imports[0].regionAssignments).filter((v) => v === 'cat_objective').length).toBe(selected);
+});

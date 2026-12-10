@@ -258,3 +258,24 @@ describe('a map drawn on a page (examples/maps/moba-page.png)', () => {
     expect(res.record.settings.crop).toEqual(crop);
   });
 });
+
+describe('specks of a marker color', () => {
+  it('asks about a mark far smaller than the other marks of its kind, not about the marks themselves', () => {
+    const img = raster(100, 100, (x, y) => {
+      for (const [cx, cy] of [
+        [20.5, 20.5],
+        [50.5, 50.5],
+        [80.5, 20.5],
+      ])
+        if (Math.hypot(x - cx, y - cy) < 6) return CYAN;
+      return x >= 70 && x < 72 && y >= 80 && y < 82 ? CYAN : TAN; // a 2 x 2 speck
+    });
+    const a = analyzeImage(img, { ...settings, cleanupPasses: 0 });
+    const colors = { [cluster(a, TAN)]: 'cat_road', [cluster(a, CYAN)]: 'cat_turret' };
+    const amb = listAmbiguities(a, { colors, regions: {} }, setup().categories);
+    const speck = a.regions.find((r) => r.clusterId === cluster(a, CYAN) && r.pixelCount === 4)!;
+    expect(amb).toEqual([expect.objectContaining({ kind: 'small-region', regionId: speck.id })]);
+    expect(amb[0].message).toContain('tiny turret mark');
+    expect(convert(a, { colors, regions: { [speck.id]: MERGE } }).entities).toHaveLength(3);
+  });
+});

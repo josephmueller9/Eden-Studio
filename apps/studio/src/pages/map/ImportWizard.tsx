@@ -59,6 +59,9 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
   const [ack, setAck] = useState<{ unmatched?: boolean; blends?: boolean }>({});
   const [activeCluster, setActiveCluster] = useState<string | null>(null);
   const [activeRegion, setActiveRegion] = useState<string | null>(null);
+  // several regions chosen at once with a box (an emblem drawn as many stripes, a cluster of marks)
+  const [boxMode, setBoxMode] = useState(false);
+  const [selectedRegions, setSelectedRegions] = useState<string[]>([]);
   const [previewMode, setPreviewMode] = useState<'original' | 'colors' | 'result'>('result');
   const [conversion, setConversion] = useState<ConversionResult | null>(null);
   const [replace, setReplace] = useState(false);
@@ -322,6 +325,15 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
                 mode={previewMode}
                 activeCluster={activeCluster}
                 activeRegion={activeRegion}
+                selectedRegions={selectedRegions}
+                boxMode={boxMode}
+                onBox={(box) => {
+                  const ids = analysis.regions
+                    .filter((r) => r.bbox.minX >= box.minX && r.bbox.maxX <= box.maxX && r.bbox.minY >= box.minY && r.bbox.maxY <= box.maxY)
+                    .map((r) => r.id);
+                  setSelectedRegions(ids);
+                  setActiveRegion(null);
+                }}
                 onPick={(x, y) => {
                   const c = clusterAt(analysis, x, y);
                   const r = regionAt(analysis, x, y);
@@ -331,6 +343,36 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
               />
             )}
             <Help help="Click the image to pick a color (eyedropper) and inspect the region under the cursor." />
+            {step !== 'preview' && (
+              <div className="row small">
+                <button
+                  className={`btn small ${boxMode ? 'active' : ''}`}
+                  onClick={() => {
+                    setBoxMode((b) => !b);
+                    setSelectedRegions([]);
+                  }}
+                  data-testid="import-box-mode"
+                >
+                  {boxMode ? 'Done selecting' : 'Select several regions'}
+                </button>
+                {boxMode && <span className="muted">Drag a box over the image: every region that lies entirely inside it is selected.</span>}
+              </div>
+            )}
+            {boxMode && selectedRegions.length > 0 && step !== 'preview' && (
+              <MultiRegionPanel
+                count={selectedRegions.length}
+                categories={categories}
+                onAssign={(v) => setAssign((a) => {
+                  const regions = { ...a.regions };
+                  for (const id of selectedRegions) {
+                    if (v === null) delete regions[id];
+                    else regions[id] = v;
+                  }
+                  return { ...a, regions };
+                })}
+                onClear={() => setSelectedRegions([])}
+              />
+            )}
             {activeRegion && step !== 'preview' && (
               <RegionPanel analysis={analysis} regionId={activeRegion} assign={assign} categories={categories} onAssign={assignRegion} />
             )}
@@ -570,6 +612,9 @@ function AnalysisPreview({
   mode,
   activeCluster,
   activeRegion,
+  selectedRegions = [],
+  boxMode = false,
+  onBox,
   onPick,
 }: {
   source: Source;
@@ -579,6 +624,9 @@ function AnalysisPreview({
   mode: 'original' | 'colors' | 'result';
   activeCluster: string | null;
   activeRegion: string | null;
+  selectedRegions?: string[];
+  boxMode?: boolean;
+  onBox?: (box: { minX: number; minY: number; maxX: number; maxY: number }) => void;
   onPick: (x: number, y: number) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -600,6 +648,7 @@ function AnalysisPreview({
     });
     const activeIdx = activeCluster ? analysis.clusters.findIndex((cl) => cl.id === activeCluster) : -1;
     const activeRegionIdx = activeRegion ? analysis.regions.findIndex((r) => r.id === activeRegion) : -1;
+    const selected = new Set(selectedRegions.map((id) => analysis.regions.findIndex((r) => r.id === id)));
     // in the meaning view, boundary lines are shown split between the areas on each side, as they will be imported
     const regionMap = mode === 'result' ? splitOutlines(analysis, assign) : analysis.regionMap;
     if (mode === 'original') {
@@ -618,7 +667,7 @@ function AnalysisPreview({
         // dim everything that does not belong to the color being configured
         rgb = [rgb[0] * 0.35 + 160, rgb[1] * 0.35 + 160, rgb[2] * 0.35 + 160];
       }
-      if (activeRegionIdx >= 0 && ri === activeRegionIdx) rgb = [255, 120, 0];
+      if ((activeRegionIdx >= 0 && ri === activeRegionIdx) || selected.has(ri)) rgb = [255, 120, 0];
       img.data[i * 4] = rgb[0];
       img.data[i * 4 + 1] = rgb[1];
       img.data[i * 4 + 2] = rgb[2];
@@ -626,18 +675,54 @@ function AnalysisPreview({
       a = 255;
     }
     ctx.putImageData(img, 0, 0);
-  }, [source, analysis, assign, categories, mode, activeCluster, activeRegion, w, h]);
+  }, [source, analysis, assign, categories, mode, activeCluster, activeRegion, selectedRegions, w, h]);
+  // box selection, in analysis pixels
+  const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const toPx = (e: React.PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * w, y: ((e.clientY - r.top) / r.height) * h };
+  };
   return (
     <div className="import-preview">
       <canvas
         ref={ref}
         style={{ imageRendering: 'pixelated' }}
         data-testid="import-preview-canvas"
+        onPointerDown={(e) => {
+          if (!boxMode) return;
+          (e.target as HTMLCanvasElement).setPointerCapture(e.pointerId);
+          const p = toPx(e);
+          setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+        }}
+        onPointerMove={(e) => {
+          if (!drag) return;
+          const p = toPx(e);
+          setDrag((d) => (d ? { ...d, x1: p.x, y1: p.y } : d));
+        }}
+        onPointerUp={() => {
+          if (!drag) return;
+          onBox?.({ minX: Math.min(drag.x0, drag.x1), minY: Math.min(drag.y0, drag.y1), maxX: Math.max(drag.x0, drag.x1), maxY: Math.max(drag.y0, drag.y1) });
+          setDrag(null);
+        }}
         onClick={(e) => {
+          if (boxMode) return;
           const r = (e.target as HTMLCanvasElement).getBoundingClientRect();
           onPick(Math.floor(((e.clientX - r.left) / r.width) * w), Math.floor(((e.clientY - r.top) / r.height) * h));
         }}
       />
+      {drag && (
+        <div
+          style={{
+            position: 'absolute',
+            left: `${(Math.min(drag.x0, drag.x1) / w) * 100}%`,
+            top: `${(Math.min(drag.y0, drag.y1) / h) * 100}%`,
+            width: `${(Math.abs(drag.x1 - drag.x0) / w) * 100}%`,
+            height: `${(Math.abs(drag.y1 - drag.y0) / h) * 100}%`,
+            border: '2px dashed #d9480f',
+            pointerEvents: 'none',
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -863,6 +948,46 @@ function RegionPanel({
         <select value={own ?? ''} onChange={(e) => onAssign(r.id, e.target.value || null)} data-testid="region-assign">
           <option value="">Same as its color</option>
           <option value={MERGE}>Noise or detail: part of what is around it</option>
+          <option value={OUTLINE}>Boundary line: split between the areas on each side</option>
+          {categories
+            .filter((c) => c.kind !== 'ignore')
+            .map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          <option value={IGNORE}>Ignore</option>
+        </select>
+      </div>
+    </div>
+  );
+}
+
+function MultiRegionPanel({
+  count,
+  categories,
+  onAssign,
+  onClear,
+}: {
+  count: number;
+  categories: SemanticCategory[];
+  onAssign: (v: string | null) => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="card flat small" style={{ padding: 10 }} data-testid="multi-region-panel">
+      <div className="row">
+        <strong className="grow">{count} regions selected</strong>
+        <button className="btn small" onClick={onClear}>
+          Clear selection
+        </button>
+      </div>
+      <div className="row" style={{ marginTop: 6 }}>
+        <span>All of them:</span>
+        <select value="" onChange={(e) => e.target.value && onAssign(e.target.value === '__color' ? null : e.target.value)} data-testid="multi-region-assign">
+          <option value="">— choose —</option>
+          <option value="__color">Same as their colors</option>
+          <option value={MERGE}>Noise or detail: part of what is around them</option>
           <option value={OUTLINE}>Boundary line: split between the areas on each side</option>
           {categories
             .filter((c) => c.kind !== 'ignore')

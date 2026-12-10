@@ -63,13 +63,19 @@ tests (`TESTING.md`); anything not run somewhere is said so.
 
 1. **Run the Unity verification** in `TESTING.md` (sections A–G) on a machine with Unity 2022.3 and
    fix whatever it finds (generation, NavMesh, shaders, HUD, live connection).
-2. **Acceptance with the real Heroes of Eden map** once supplied: import it, record every ambiguity
-   and correction, compare layout and symmetry, generate and play it in Unity.
+2. **Heroes of Eden map, after import** (import accepted 2026-12-10, see `TESTING.md`): the developer
+   places player spawns and minion lanes (not drawn on the map), then generate and play it in Unity.
 3. Test on physical phones (Android Chrome, iOS Safari) over the local network.
 
 ## Planned (later milestones)
 
 Kept as extension points today; not implemented. Order follows the development journey.
+
+- **Vision** (requested for Heroes of Eden): fog of war per team; brush (`grove` zones) hiding units
+  from enemies outside it; capture points (lanterns) claimed by hits (configurable count, spells
+  optionally ignored), taken back any number of times, giving their team vision around them. The
+  `capture-point` entity type and its settings exist and import today; claiming and vision do not run
+  in either playtest yet and are marked as planned.
 
 - **Character and animation systems** (§20): character models, animation sets, controllers.
 - **Combat and ability designer** (§21): abilities, damage types, status effects, cooldowns, targeting.

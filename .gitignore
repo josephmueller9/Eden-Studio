@@ -9,3 +9,6 @@ tools/.unity-check/
 tools/.unity-verify/
 .DS_Store
 apps/studio/test-results/
+
+# The developer's own maps (not published with the repository)
+examples/maps/private/
