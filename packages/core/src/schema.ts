@@ -433,6 +433,23 @@ export interface GearLoadout {
 
 export type VisualStyle = 'realistic' | 'cel' | 'flat' | 'painterly' | 'stylized';
 
+/** Painterly anime look: soft light bands, coloured shadows, rim light, brush-stroke colour variation, gradient sky. */
+export interface PainterlySettings {
+  /** 0 = hard band edges, 1 = very soft. */
+  bandSoftness: number;
+  /** Colour of the shaded side (anime art uses cool blue-violet shadows). */
+  shadowTint: string;
+  /** Bright edge light where a surface turns away from the camera; 0 = off. */
+  rimStrength: number;
+  rimColor: string;
+  /** How much colour varies across surfaces, like brush strokes; 0 = off. */
+  brushStrength: number;
+  /** Size of the brush strokes in meters. */
+  brushScale: number;
+  skyTop: string;
+  skyHorizon: string;
+}
+
 export interface VisualProfile {
   id: string;
   name: string;
@@ -451,6 +468,8 @@ export interface VisualProfile {
   shadows: { enabled: boolean; strength: number };
   fog: { enabled: boolean; color: string; density: number };
   saturation: number;
+  /** Settings for the painterly (anime cel) style. Optional: older projects use PAINTERLY_DEFAULTS. */
+  painterly?: PainterlySettings;
   referenceAssetIds: string[];
   targetPlatforms: string[];
 }

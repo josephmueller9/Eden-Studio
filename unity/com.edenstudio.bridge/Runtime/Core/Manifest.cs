@@ -177,6 +177,15 @@ namespace EdenStudio.Core
         public string fogColor = "#cfd8e3";
         public double fogDensity = 0.01;
         public double saturation = 1;
+        // painterly style
+        public double bandSoftness = 0.25;
+        public string shadowTint = "#7b84c9";
+        public double rimStrength = 0.35;
+        public string rimColor = "#fff6e0";
+        public double brushStrength = 0.22;
+        public double brushScale = 2.5;
+        public string skyTop = "#4f9be6";
+        public string skyHorizon = "#fbe9c8";
     }
 
     [Serializable]

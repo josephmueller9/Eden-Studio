@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { buildManifest, createArena, createId, defaultVisualProfile, enableSystem, type VisualProfile, type VisualStyle } from '@eden/core';
+import { buildManifest, createArena, createId, defaultVisualProfile, enableSystem, PAINTERLY_DEFAULTS, painterlyAnimeProfile, type PainterlySettings, type VisualProfile, type VisualStyle } from '@eden/core';
 import { addAsset, update, useProject } from '../lib/store';
 import { Help, NumberInput, TextInput, useConfirm } from '../components/common';
 import { ManifestView } from './three/Preview3D';
@@ -10,7 +10,7 @@ const STYLES: { id: VisualStyle; label: string; description: string; supported: 
   { id: 'realistic', label: 'Realistic', description: 'Soft light, physically based materials and shadows.', supported: true },
   { id: 'cel', label: 'Cel-shaded', description: 'Cartoon look with hard light bands and optional outlines.', supported: true },
   { id: 'flat', label: 'Flat-shaded', description: 'Low-poly look with faceted shading. Cheap on mobile devices.', supported: true },
-  { id: 'painterly', label: 'Painterly', description: 'Brush-stroke textures and soft edges.', supported: false },
+  { id: 'painterly', label: 'Painterly anime', description: 'Anime cel shading with soft band edges, coloured shadows, rim light, brush-stroke colour variation and a gradient sky.', supported: true },
   { id: 'stylized', label: 'Stylized PBR', description: 'Exaggerated proportions with hand-painted materials.', supported: false },
 ];
 
@@ -24,6 +24,8 @@ function recommendation(platforms: string[], style: VisualStyle): string[] {
   if (platforms.includes('web')) out.push('Web builds: prefer flat or cel shading and avoid soft shadows on large maps.');
   if (style === 'realistic' && mobile) out.push('Realistic shading is supported but is the most expensive option on phones.');
   if (style === 'cel') out.push('Cel shading reads best with 2–4 light bands and a thin outline.');
+  if (style === 'painterly') out.push('Painterly anime reads best with 2–3 soft bands, a cool shadow colour, warm sunlight and slightly raised saturation.');
+  if (style === 'painterly' && mobile) out.push('Mobile devices: painterly costs a little more than cel shading; turn brush strokes down if the frame rate drops.');
   if (!out.length) out.push('Desktop: every supported style runs comfortably. Shadows add depth to top-down views.');
   return out;
 }
@@ -107,6 +109,20 @@ export function ArtDirection() {
           }
         >
           New
+        </button>
+        <button
+          className="btn small"
+          data-testid="new-painterly-profile"
+          title="A ready-made anime look you can change: lush greens, warm sun, soft blue shadows."
+          onClick={() =>
+            update('New painterly anime look', (d) => {
+              const v = painterlyAnimeProfile(`Painterly anime ${d.visualProfiles.length + 1}`);
+              d.visualProfiles.push(v);
+              d.activeVisualProfileId = v.id;
+            })
+          }
+        >
+          + Painterly anime look
         </button>
         {project.visualProfiles.length > 1 && (
           <button
@@ -241,7 +257,8 @@ export function ArtDirection() {
               </label>
             </>
           )}
-          {profile.style === 'cel' && (
+          {profile.style === 'painterly' && <PainterlyControls value={{ ...PAINTERLY_DEFAULTS, ...profile.painterly }} onChange={(label, patch) => edit(label, (v) => void (v.painterly = { ...PAINTERLY_DEFAULTS, ...v.painterly, ...patch }))} />}
+          {(profile.style === 'cel' || profile.style === 'painterly') && (
             <label className="field" style={{ marginTop: 8 }}>
               <span className="lbl">Light bands</span>
               <NumberInput value={profile.toonSteps} min={2} max={8} integer onChange={(x) => edit('Change light bands', (v) => void (v.toonSteps = x))} />
@@ -290,5 +307,31 @@ function Slider({ label, unit, min, max, step, value, onChange, testId }: { labe
       </span>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} data-testid={testId} />
     </label>
+  );
+}
+
+function PainterlyControls({ value, onChange }: { value: PainterlySettings; onChange: (label: string, patch: Partial<PainterlySettings>) => void }) {
+  return (
+    <div data-testid="painterly-controls" style={{ marginTop: 8 }}>
+      <h3>Painterly</h3>
+      <Slider label="Soft band edges" min={0} max={1} step={0.05} value={value.bandSoftness} onChange={(x) => onChange('~Change band softness', { bandSoftness: x })} testId="painterly-softness" />
+      <Slider label="Rim light" min={0} max={1} step={0.05} value={value.rimStrength} onChange={(x) => onChange('~Change rim light', { rimStrength: x })} />
+      <Slider label="Brush strokes" min={0} max={0.6} step={0.02} value={value.brushStrength} onChange={(x) => onChange('~Change brush strokes', { brushStrength: x })} />
+      <Slider label="Stroke size" unit="m" min={0.5} max={10} step={0.5} value={value.brushScale} onChange={(x) => onChange('~Change stroke size', { brushScale: x })} />
+      <div className="row small" style={{ flexWrap: 'wrap', gap: 12 }}>
+        <label className="row small">
+          <input type="color" value={value.shadowTint} onChange={(e) => onChange('~Change shadow colour', { shadowTint: e.target.value })} /> Shadow colour
+        </label>
+        <label className="row small">
+          <input type="color" value={value.rimColor} onChange={(e) => onChange('~Change rim colour', { rimColor: e.target.value })} /> Rim colour
+        </label>
+        <label className="row small">
+          <input type="color" value={value.skyTop} onChange={(e) => onChange('~Change sky colour', { skyTop: e.target.value })} /> Sky
+        </label>
+        <label className="row small">
+          <input type="color" value={value.skyHorizon} onChange={(e) => onChange('~Change horizon colour', { skyHorizon: e.target.value })} /> Horizon
+        </label>
+      </div>
+    </div>
   );
 }

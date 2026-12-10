@@ -47,7 +47,9 @@ namespace EdenStudio
                 if (d != null) return d.shader;
             }
             Shader s = null;
-            if (style == "toon") s = Shader.Find("EdenStudio/Toon");
+            // Eden Studio calls cel shading "cel"; older manifests and the HUD used "toon"
+            if (style == "cel" || style == "toon") s = Shader.Find("EdenStudio/Toon");
+            else if (style == "painterly") s = Shader.Find("EdenStudio/Painterly");
             else if (style == "flat") s = Shader.Find("EdenStudio/Flat");
             if (s == null) s = Shader.Find("Standard");
             if (s == null) s = Shader.Find("Unlit/Color");
@@ -74,12 +76,23 @@ namespace EdenStudio
         {
             string style = v.styleSupported ? v.style : "realistic";
             var c = EdenUnity.Saturate(color, v.saturation);
-            string key = "surface/" + style + "/" + Hex(c) + (style == "toon" ? "/s" + Num(v.toonSteps) : "");
+            bool banded = style == "cel" || style == "toon" || style == "painterly";
+            string key = "surface/" + style + "/" + Hex(c) + (banded ? "/s" + Num(v.toonSteps) : "")
+                + (style == "painterly" ? "/" + Num(v.bandSoftness) + "/" + v.shadowTint + "/" + Num(v.rimStrength) + v.rimColor + "/" + Num(v.brushStrength) + "/" + Num(v.brushScale) : "");
             return Get(key, () =>
             {
                 var m = new Material(LitShader(style));
                 SetColor(m, c);
                 if (m.HasProperty("_Steps")) m.SetFloat("_Steps", (float)Math.Max(1, v.toonSteps));
+                if (style == "painterly")
+                {
+                    m.SetFloat("_Softness", (float)v.bandSoftness);
+                    m.SetColor("_ShadowTint", EdenUnity.ParseColor(v.shadowTint, new Color(0.48f, 0.52f, 0.79f)));
+                    m.SetColor("_RimColor", EdenUnity.ParseColor(v.rimColor, Color.white));
+                    m.SetFloat("_RimStrength", (float)v.rimStrength);
+                    m.SetFloat("_BrushStrength", (float)v.brushStrength);
+                    m.SetFloat("_BrushScale", (float)v.brushScale);
+                }
                 if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", style == "realistic" ? 0.2f : 0f);
                 if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", style == "realistic" ? 0.2f : 0f);
                 return m;
@@ -93,6 +106,22 @@ namespace EdenStudio
             {
                 var m = new Material(OverlayShader());
                 SetColor(m, color);
+                return m;
+            });
+        }
+
+        /// <summary>Gradient sky for the painterly style, or null when the shader is missing.</summary>
+        public static Material Sky(BuildVisual v)
+        {
+            var top = EdenUnity.ParseColor(v.skyTop, new Color(0.31f, 0.61f, 0.9f));
+            var horizon = EdenUnity.ParseColor(v.skyHorizon, new Color(0.98f, 0.91f, 0.78f));
+            return Get("sky/" + Hex(top) + "/" + Hex(horizon), () =>
+            {
+                var s = Shader.Find("EdenStudio/GradientSky");
+                if (s == null) return null;
+                var m = new Material(s);
+                m.SetColor("_SkyTop", top);
+                m.SetColor("_SkyHorizon", horizon);
                 return m;
             });
         }
@@ -152,7 +181,7 @@ namespace EdenStudio
         {
             Notes.Clear();
             if (!v.styleSupported) Notes.Add("Style \"" + v.style + "\" is not available in Unity yet; realistic shading is used.");
-            if (ScriptableRenderPipeline && v.style != "realistic") Notes.Add("Toon and flat shading need the built-in render pipeline; this project uses a scriptable pipeline, so its default lit shader is used.");
+            if (ScriptableRenderPipeline && v.style != "realistic") Notes.Add("Cel, painterly and flat shading need the built-in render pipeline; this project uses a scriptable pipeline, so its default lit shader is used.");
             var outline = v.outlineEnabled && !ScriptableRenderPipeline ? Outline(v) : null;
             if (v.outlineEnabled && outline == null) Notes.Add("Outlines need the EdenStudio/Outline shader and the built-in render pipeline.");
 
@@ -183,8 +212,17 @@ namespace EdenStudio
                     var cam = g.GetComponent<Camera>();
                     if (cam != null)
                     {
-                        cam.clearFlags = CameraClearFlags.SolidColor;
-                        cam.backgroundColor = v.fogEnabled ? EdenUnity.ParseColor(v.fogColor) : new Color(0.61f, 0.76f, 0.89f);
+                        var sky = v.styleSupported && v.style == "painterly" && !ScriptableRenderPipeline ? Sky(v) : null;
+                        if (sky != null)
+                        {
+                            RenderSettings.skybox = sky;
+                            cam.clearFlags = CameraClearFlags.Skybox;
+                        }
+                        else
+                        {
+                            cam.clearFlags = CameraClearFlags.SolidColor;
+                            cam.backgroundColor = v.fogEnabled ? EdenUnity.ParseColor(v.fogColor) : new Color(0.61f, 0.76f, 0.89f);
+                        }
                     }
                 }
             }

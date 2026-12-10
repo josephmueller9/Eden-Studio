@@ -8,7 +8,7 @@
  "mapId": "map_fupkb2xw02",
  "mapName": "Art playground",
  "generatedAt": "2026-01-01T00:00:00.000Z",
- "contentHash": "00907c3a",
+ "contentHash": "9afac887",
  "mapWidth": 40,
  "mapHeight": 40,
  "coordinateNote": "Meters, Y up. Map (x, y) -> engine (x, 0, mapHeight - y). Yaw: degrees clockwise from +Z.",
@@ -1698,7 +1698,15 @@
   "fogEnabled": false,
   "fogColor": "#c8d4e0",
   "fogDensity": 0.004,
-  "saturation": 1
+  "saturation": 1,
+  "bandSoftness": 0.25,
+  "shadowTint": "#7b84c9",
+  "rimStrength": 0.35,
+  "rimColor": "#fff6e0",
+  "brushStrength": 0.22,
+  "brushScale": 2.5,
+  "skyTop": "#4f9be6",
+  "skyHorizon": "#fbe9c8"
  },
  "teams": [
   {

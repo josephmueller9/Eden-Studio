@@ -505,3 +505,14 @@ includes b3b7050, the automated live connection and standalone player checks):
 - **Tier ladder:** `tierLadder` takes `perTierAdd` (a flat amount added each tier, ignoring the % growth). The developer's Heroes of Eden gear now grows 35% per tier on every slot, and greaves' move speed grows +2 per tier (tier 1 +4%, tier 10 +22%). Make a tier set in Data → Items has a "+ per tier" box per stat. Test: `gear.test.ts` "tier ladder options".
 - **Brush trees:** grove zones that block sight get deterministic trees (`brushTrees` in TS, `BrushTrees.Place` in C#, compared by the parity check). The browser world draws them as instanced meshes; the Unity scene generator adds a "Brush trees (N)" group per grove that it keeps if locked or edited by hand.
 - **Unity runtime (task 18):** enemies the player's team cannot see are hidden (fog of war); lanterns get a ring in the owning team's colour; dropped gold is shown as coins with an amount coloured blue (yours), red (enemy's) or white (anyone's); the HUD shows level, shield, worn gear and Use buttons for potions; the shop panel scrolls and shows level needs, heals and passives. Compiles under `unity:check`; checking it inside Unity still needs the developer's PC.
+
+## 2026-12-10 — Painterly anime style
+
+The developer asked for "painterly, 3d anime cel shades" and for free Unity Asset Store assets.
+- **Assets:** not downloaded. Asset Store packages need the developer's own Unity account and a license acceptance inside the Unity editor, which cannot be done from here (and rule 13: never circumvent licensing). The look is built from Eden Studio's own shaders instead, so it works with the placeholders and with any models the developer adds later.
+- **Style:** `painterly` (previously "planned") now works. `VisualProfile.painterly` (optional; older projects use `PAINTERLY_DEFAULTS`) holds band softness, shadow colour, rim light strength/colour, brush-stroke strength/size, sky and horizon colours. They are flattened into `BuildVisual`. Art Direction has a "+ Painterly anime look" preset (`painterlyAnimeProfile`) and controls for every value; the Unity HUD's visual panel has the main sliders.
+- **Browser:** MeshToonMaterial with a soft, shadow-tinted light ramp, plus rim light and world-space brush noise added by `onBeforeCompile`; a gradient sky background; hemisphere light from below takes the shadow colour.
+- **Unity:** new `EdenStudio/Painterly` and `EdenStudio/GradientSky` shaders (built-in pipeline) with the same model; the generator sets the sky as the scene skybox.
+- **Fix:** Unity only chose the toon shader for the style name "toon", but Eden Studio sends "cel", so cel-shaded projects got the default shader in Unity. Both names now work, and the HUD offers "cel".
+- **Not verified here:** Unity shader compilation (no Unity in this environment). C# compiles under `unity:check`.
+- Heroes of Eden (private) now uses the painterly anime profile.

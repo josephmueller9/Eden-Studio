@@ -14,7 +14,7 @@ export const mapToThree = (p: { x: number; y: number }, mapHeight: number, y = 0
 export const threeToMap = (v: THREE.Vector3, mapHeight: number) => ({ x: v.x, y: v.z + mapHeight });
 
 export type StyleId = 'realistic' | 'cel' | 'flat' | 'painterly' | 'stylized';
-export const SUPPORTED_STYLES: StyleId[] = ['realistic', 'cel', 'flat'];
+export const SUPPORTED_STYLES: StyleId[] = ['realistic', 'cel', 'flat', 'painterly'];
 
 function adjustSaturation(hex: string, saturation: number): THREE.Color {
   const c = new THREE.Color(hex);
@@ -42,9 +42,127 @@ function toonGradient(steps: number): THREE.DataTexture {
   return tex;
 }
 
+/**
+ * Light ramp for the painterly style: `steps` bands whose edges blend over `softness`, running from the
+ * shadow tint (unlit side) to white (lit side). Sampled by dot(normal, light) like Three's toon ramp.
+ */
+export function painterlyRamp(steps: number, softness: number, shadowTint: string): THREE.DataTexture {
+  const n = 256;
+  const bands = Math.max(1, Math.min(8, Math.round(steps)));
+  const soft = Math.max(0.001, Math.min(1, softness));
+  const tint = new THREE.Color(shadowTint);
+  const data = new Uint8Array(n * 4);
+  const smooth = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let i = 0; i < n; i++) {
+    // coordinate = dot(N, L) * 0.5 + 0.5; only the lit half (dot > 0) gets brighter bands
+    const lit = Math.max(0, (i / (n - 1) - 0.5) * 2);
+    const pos = lit * bands;
+    const k = Math.floor(pos);
+    const f = pos - k;
+    const v = Math.min(1, (k + smooth(1 - soft, 1, f)) / bands);
+    const c = tint.clone().lerp(new THREE.Color(1, 1, 1), 0.25 + 0.75 * v);
+    data.set([Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255), 255], i * 4);
+  }
+  const tex = new THREE.DataTexture(data, n, 1, THREE.RGBAFormat);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Painterly anime material: toon light ramp with coloured shadows, rim light and world-space brush-stroke colour variation. */
+function painterlyMaterial(params: THREE.MeshToonMaterialParameters, v: BuildVisual, ramp: THREE.DataTexture): THREE.MeshToonMaterial {
+  const m = new THREE.MeshToonMaterial({ ...params, gradientMap: ramp });
+  const uniforms = {
+    edenRimColor: { value: new THREE.Color(v.rimColor) },
+    edenRimStrength: { value: v.rimStrength },
+    edenBrushStrength: { value: v.brushStrength },
+    edenBrushScale: { value: Math.max(0.1, v.brushScale) },
+  };
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'varying vec3 vEdenWorld;\nvoid main() {')
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        vec4 edenW = vec4( transformed, 1.0 );
+        #ifdef USE_INSTANCING
+          edenW = instanceMatrix * edenW;
+        #endif
+        vEdenWorld = ( modelMatrix * edenW ).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        'void main() {',
+        `varying vec3 vEdenWorld;
+        uniform vec3 edenRimColor;
+        uniform float edenRimStrength;
+        uniform float edenBrushStrength;
+        uniform float edenBrushScale;
+        float edenHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+        float edenNoise( vec2 p ) {
+          vec2 i = floor( p ); vec2 f = fract( p ); vec2 u = f * f * ( 3.0 - 2.0 * f );
+          return mix( mix( edenHash( i ), edenHash( i + vec2( 1.0, 0.0 ) ), u.x ), mix( edenHash( i + vec2( 0.0, 1.0 ) ), edenHash( i + vec2( 1.0, 1.0 ) ), u.x ), u.y );
+        }
+        void main() {`,
+      )
+      .replace('#include <gradientmap_pars_fragment>', `#ifdef USE_GRADIENTMAP
+          uniform sampler2D gradientMap;
+        #endif
+        vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
+          float dotNL = dot( normal, lightDirection );
+          vec2 coord = vec2( dotNL * 0.5 + 0.5, 0.0 );
+          #ifdef USE_GRADIENTMAP
+            return texture2D( gradientMap, coord ).rgb;
+          #else
+            return vec3( 1.0 );
+          #endif
+        }`)
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          // brush strokes: two octaves of noise stretched along one direction, plus height so walls vary too
+          vec2 bp = vec2( vEdenWorld.x + vEdenWorld.y * 0.6, vEdenWorld.z * 2.2 - vEdenWorld.y * 0.4 ) / edenBrushScale;
+          float stroke = edenNoise( bp ) * 0.65 + edenNoise( bp * 2.7 + 13.1 ) * 0.35;
+          outgoingLight *= 1.0 + edenBrushStrength * ( stroke - 0.5 ) * 1.4;
+          vec3 edenV = normalize( vViewPosition );
+          float rim = pow( 1.0 - clamp( dot( normalize( normal ), edenV ), 0.0, 1.0 ), 3.0 );
+          outgoingLight += edenRimColor * rim * edenRimStrength * 0.8;
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => 'eden-painterly';
+  return m;
+}
+
+/** Vertical sky gradient for the painterly style. */
+export function skyGradient(top: string, horizon: string): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 2;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, top);
+  g.addColorStop(0.75, horizon);
+  g.addColorStop(1, horizon);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 2, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** Material factory following the visual profile (shared by preview, playground and playtest). */
 export class Materials {
   private cache = new Map<string, THREE.Material>();
+  private ramp: THREE.DataTexture | null = null;
   constructor(readonly visual: BuildVisual) {}
 
   get style(): StyleId {
@@ -63,6 +181,10 @@ export class Materials {
         break;
       case 'flat':
         m = new THREE.MeshLambertMaterial({ ...common, flatShading: true });
+        break;
+      case 'painterly':
+        this.ramp ??= painterlyRamp(this.visual.toonSteps, this.visual.bandSoftness, this.visual.shadowTint);
+        m = painterlyMaterial(common, this.visual, this.ramp);
         break;
       default:
         m = new THREE.MeshStandardMaterial({ ...common, roughness: 0.85, metalness: 0.05 });
@@ -84,6 +206,8 @@ export class Materials {
   dispose(): void {
     this.cache.forEach((m) => m.dispose());
     this.cache.clear();
+    this.ramp?.dispose();
+    this.ramp = null;
   }
 }
 
@@ -123,7 +247,9 @@ export function meshGeometry(m: Pick<BuildMesh, 'vertices' | 'triangles'>): THRE
 /** Lights, fog and background for a visual profile. Returns objects to add to the scene. */
 export function applyLighting(scene: THREE.Scene, visual: BuildVisual, center: THREE.Vector3, size: number): THREE.DirectionalLight {
   for (const o of [...scene.children]) if (o.userData.edenLight) scene.remove(o);
-  const ambient = new THREE.HemisphereLight(new THREE.Color(visual.ambientColor), new THREE.Color('#3b3a30'), visual.ambientIntensity * 1.6);
+  // painterly: light from below takes the shadow colour, so shaded sides turn cool instead of grey
+  const groundLight = visual.style === 'painterly' ? new THREE.Color(visual.shadowTint).multiplyScalar(0.55) : new THREE.Color('#3b3a30');
+  const ambient = new THREE.HemisphereLight(new THREE.Color(visual.ambientColor), groundLight, visual.ambientIntensity * 1.6);
   ambient.userData.edenLight = true;
   scene.add(ambient);
   const sun = new THREE.DirectionalLight(new THREE.Color(visual.sunColor), visual.sunIntensity * 2.2);
@@ -142,7 +268,10 @@ export function applyLighting(scene: THREE.Scene, visual: BuildVisual, center: T
   sun.target.userData.edenLight = true;
   scene.add(sun, sun.target);
   scene.fog = visual.fogEnabled ? new THREE.FogExp2(new THREE.Color(visual.fogColor), visual.fogDensity) : null;
-  scene.background = new THREE.Color(visual.fogEnabled ? visual.fogColor : '#9cc3e4');
+  const prev = scene.background;
+  if (prev instanceof THREE.Texture) prev.dispose();
+  const sky = visual.style === 'painterly' ? skyGradient(visual.skyTop, visual.skyHorizon) : null;
+  scene.background = sky ?? new THREE.Color(visual.fogEnabled ? visual.fogColor : '#9cc3e4');
   return sun;
 }
 

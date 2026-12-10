@@ -67,7 +67,7 @@ test('visual settings change the test scene, persist and reach the Unity manifes
   const cel = await shoot(canvas);
   expect(changedShare(base.png, cel.png)).toBeGreaterThan(0.02);
   // planned styles cannot be chosen
-  await expect(page.getByTestId('style-painterly')).toBeDisabled();
+  await expect(page.getByTestId('style-stylized')).toBeDisabled();
 
   // palette: ground turns magenta
   const magenta: [number, number, number] = [255, 0, 255];

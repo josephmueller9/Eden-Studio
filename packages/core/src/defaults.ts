@@ -1,5 +1,6 @@
 import { createId } from './ids.js';
 import {
+  type PainterlySettings,
   PROJECT_SCHEMA,
   PROJECT_SCHEMA_VERSION,
   type EdenProject,
@@ -156,6 +157,34 @@ export function defaultMatch(): MatchConfig {
     tierRequiresFullSet: false,
     shopGearLimit: 'all-owned',
     loadout: { tiers: {}, startingItemId: '' },
+  };
+}
+
+export const PAINTERLY_DEFAULTS: PainterlySettings = {
+  bandSoftness: 0.25,
+  shadowTint: '#7b84c9',
+  rimStrength: 0.35,
+  rimColor: '#fff6e0',
+  brushStrength: 0.22,
+  brushScale: 2.5,
+  skyTop: '#4f9be6',
+  skyHorizon: '#fbe9c8',
+};
+
+/** A ready-made painterly anime starting point (lush greens, warm light, soft blue shadows). The developer can change every value. */
+export function painterlyAnimeProfile(name = 'Painterly anime'): VisualProfile {
+  const p = defaultVisualProfile(name);
+  return {
+    ...p,
+    style: 'painterly',
+    palette: { ground: '#86c25e', wall: '#b9a58a', water: '#47b4e0', accent: '#ffcf5a', decor: '#f29fc1' },
+    outline: { enabled: true, width: 0.06, color: '#3a2e40' },
+    toonSteps: 3,
+    lighting: { sunPitch: 48, sunYaw: 35, sunIntensity: 1.15, sunColor: '#fff1d6', ambientColor: '#a9c4ef', ambientIntensity: 0.9 },
+    shadows: { enabled: true, strength: 0.55 },
+    fog: { enabled: true, color: '#d9e8f5', density: 0.003 },
+    saturation: 1.15,
+    painterly: { ...PAINTERLY_DEFAULTS },
   };
 }
 

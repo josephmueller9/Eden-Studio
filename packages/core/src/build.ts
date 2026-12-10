@@ -26,7 +26,7 @@ import type { EdenProject, GameMap, PolygonGeom, PropertyBag, PropertyValue, Rin
 import { defaultRegistry, type Registry } from './registry.js';
 import { entityValues, numberValue } from './entities.js';
 import { ruleRuntimeSupport, scopeRank } from './rules.js';
-import { defaultMatch, defaultVisualProfile } from './defaults.js';
+import { defaultMatch, defaultVisualProfile, PAINTERLY_DEFAULTS } from './defaults.js';
 import { validateProject } from './validation.js';
 
 export const BUILD_FORMAT = 'eden-build';
@@ -203,6 +203,15 @@ export interface BuildVisual {
   shadowStrength: number;
   fogEnabled: boolean;
   fogColor: string;
+  /** Painterly style (flattened from PainterlySettings; always present so Unity's JsonUtility can read it). */
+  bandSoftness: number;
+  shadowTint: string;
+  rimStrength: number;
+  rimColor: string;
+  brushStrength: number;
+  brushScale: number;
+  skyTop: string;
+  skyHorizon: string;
   fogDensity: number;
   saturation: number;
 }
@@ -547,7 +556,7 @@ export function buildManifest(project: EdenProject, mapId: string, options: Buil
   const visual: BuildVisual = {
     name: vp.name,
     style: vp.style,
-    styleSupported: vp.style === 'realistic' || vp.style === 'cel' || vp.style === 'flat',
+    styleSupported: vp.style === 'realistic' || vp.style === 'cel' || vp.style === 'flat' || vp.style === 'painterly',
     ...vp.palette,
     outlineEnabled: vp.outline.enabled,
     outlineWidth: vp.outline.width,
@@ -560,6 +569,8 @@ export function buildManifest(project: EdenProject, mapId: string, options: Buil
     fogColor: vp.fog.color,
     fogDensity: vp.fog.density,
     saturation: vp.saturation,
+    ...PAINTERLY_DEFAULTS,
+    ...vp.painterly,
   };
   if (!visual.styleSupported) warnings.push(`The "${vp.style}" style is planned; the generated scene uses realistic shading instead.`);
 

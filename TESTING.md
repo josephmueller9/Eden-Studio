@@ -262,3 +262,4 @@ are assets in the project).
 Please record the Unity version, the results of C–G, and any Console errors in `DEVELOPMENT_LOG.md`.
 
 - 2026-12-10: typecheck clean; vitest 124/124; e2e 14/14; unity:check passed (brush-tree parity included). Unity runtime team-game display compiles but is not yet checked inside Unity (needs the developer's PC).
+- 2026-12-10 (painterly): typecheck clean; vitest 127/127 (new `painterly.test.ts`); e2e 15/15 (new `painterly.spec.ts`; `visual.spec.ts` now checks "Stylized PBR" as the planned style); unity:check passed. The two new Unity shaders still need compiling in a real Unity editor.

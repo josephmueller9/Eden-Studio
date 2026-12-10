@@ -257,13 +257,13 @@ namespace EdenStudio
         {
             var v = game.LiveVisual;
             if (v == null) return;
-            var r = Panel(new Rect(Screen.width - 330, 60, 320, 520), true);
+            var r = Panel(new Rect(Screen.width - 330, 60, 320, 640), true);
             GUILayout.BeginArea(new Rect(r.x + 8, r.y + 6, r.width - 16, r.height - 12));
             GUILayout.Label("<b>Visual settings</b> (V to close)", title);
             GUILayout.Label("Changes here are for trying things out. Make them permanent in Eden Studio (Art direction) and regenerate.", small);
             bool changed = false;
             GUILayout.BeginHorizontal();
-            foreach (var style in new[] { "realistic", "toon", "flat" })
+            foreach (var style in new[] { "realistic", "cel", "flat", "painterly" })
             {
                 bool on = v.style == style;
                 if (GUILayout.Toggle(on, style, "Button") && !on)
@@ -283,7 +283,14 @@ namespace EdenStudio
             if (v.shadowsEnabled) changed |= Slider("Shadow strength", ref v.shadowStrength, 0, 1);
             changed |= Toggle("Outlines", ref v.outlineEnabled);
             if (v.outlineEnabled) changed |= Slider("Outline width", ref v.outlineWidth, 0.005, 0.15);
-            if (v.style == "toon") changed |= Slider("Toon steps", ref v.toonSteps, 1, 6, true);
+            if (v.style == "cel" || v.style == "toon" || v.style == "painterly") changed |= Slider("Light bands", ref v.toonSteps, 1, 6, true);
+            if (v.style == "painterly")
+            {
+                changed |= Slider("Soft band edges", ref v.bandSoftness, 0, 1);
+                changed |= Slider("Rim light", ref v.rimStrength, 0, 1);
+                changed |= Slider("Brush strokes", ref v.brushStrength, 0, 0.6);
+                changed |= Slider("Stroke size (m)", ref v.brushScale, 0.5, 10);
+            }
             changed |= Toggle("Fog", ref v.fogEnabled);
             if (v.fogEnabled) changed |= Slider("Fog density", ref v.fogDensity, 0, 0.08);
             if (GUILayout.Button("Reset to the blueprint's settings"))
