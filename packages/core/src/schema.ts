@@ -12,7 +12,7 @@
  */
 
 export const PROJECT_SCHEMA = 'eden-studio/project';
-export const PROJECT_SCHEMA_VERSION = 1;
+export const PROJECT_SCHEMA_VERSION = 2;
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export type PropertyValue = JsonValue;
@@ -314,12 +314,16 @@ export interface LootTable {
 export interface BuffDef {
   id: string;
   name: string;
-  stat: 'moveSpeed' | 'damage' | 'armor' | 'attackSpeed' | 'maxHp' | 'hpRegen';
+  /** shopPrice: changes what the unit pays at vendors (e.g. -0.1 = 10% discount). */
+  stat: 'moveSpeed' | 'damage' | 'armor' | 'attackSpeed' | 'maxHp' | 'hpRegen' | 'shopPrice';
   /** Multiplier for percentage buffs (e.g. 0.2 = +20%), flat amount otherwise. */
   amount: number;
   mode: 'percent' | 'flat';
+  /** Seconds; 0 = lasts until the match ends. */
   duration: number;
   kind: 'buff' | 'debuff';
+  /** Applying it again: 'refresh' restarts it (default), 'add' stacks another copy (percentages add up). */
+  stacking?: 'refresh' | 'add';
 }
 
 export interface TeamDef {
@@ -353,6 +357,39 @@ export interface PlayerExperienceConfig {
     respawnTime: number;
   };
   configured: boolean;
+}
+
+/**
+ * Match-wide settings for team games (schema 2). Every value is off or neutral by default, so a project
+ * only gets these behaviors when the developer turns them on.
+ */
+export interface MatchConfig {
+  /** Heroes per team. The developer controls one; the others are simple bots in playtests. */
+  teamSize: number;
+  /** Gold every hero starts with. */
+  startingGold: number;
+  /** Seconds an enemy hero's hit counts for kill credit and assists. */
+  killCreditWindow: number;
+  /** Gold for killing an enemy hero (paid directly, no pick-up). */
+  heroKillGold: number;
+  /** Extra gold for killing a hero: this percentage of the victim's unspent gold. */
+  heroKillGoldPercent: number;
+  /** Movement speed bonus (percent) while walking away from the own base. 0 = off. */
+  awayFromBaseSpeedPercent: number;
+  /** Width of the "away from base" arc in degrees, centered on the direction from the base to the map center. */
+  awayFromBaseArc: number;
+  /** Fog of war: each team only sees what its units and claimed capture points see. */
+  visionEnabled: boolean;
+  /** How far heroes, minions and turrets see (m). */
+  unitVisionRadius: number;
+  /** Hero levels: experience needed for each level after the first. 0 = no levels. */
+  xpPerLevel: number;
+  /** Highest hero level. */
+  maxLevel: number;
+  /** Hero respawn time scales with level: this many seconds at level 1 ... */
+  respawnAtLevel1: number;
+  /** ... rising evenly to this many seconds at the highest level. 0 = use the player settings' respawn time. */
+  respawnAtMaxLevel: number;
 }
 
 export type VisualStyle = 'realistic' | 'cel' | 'flat' | 'painterly' | 'stylized';
@@ -413,6 +450,7 @@ export interface EdenProject {
   answers: Record<string, AnswerValue>;
   systems: Record<string, SystemDecision>;
   playerExperience: PlayerExperienceConfig;
+  match: MatchConfig;
   modes: GameMode[];
   maps: GameMap[];
   categories: SemanticCategory[];

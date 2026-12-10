@@ -109,7 +109,7 @@ static class Program
         {
             var sc = scDoc.RootElement;
             var expected = exDoc.RootElement;
-            var sim = new Simulation(manifest, null, sc.GetProperty("seed").GetInt32());
+            var sim = new Simulation(manifest, null, sc.GetProperty("seed").GetInt32(), null, sc.TryGetProperty("autoplay", out var ap) && ap.ValueKind == JsonValueKind.True);
             Check(name, sim.Player != null, "the player spawned");
             var nav = sim.Nav as NavGrid;
             if (nav != null) Check(name, nav.WalkableCount() > 100, "walkable cells > 100 (got " + nav.WalkableCount() + ")");

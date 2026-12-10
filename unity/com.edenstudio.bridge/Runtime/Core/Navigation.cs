@@ -398,6 +398,122 @@ namespace EdenStudio.Core
         }
     }
 
+    /// <summary>
+    /// Line-of-sight grid for fog of war (port of SightGrid in packages/core/src/sim/nav.ts). A cell is clear (0),
+    /// a wall (-1) or part of a sight-blocking brush zone (zone number + 1). Walls always block sight; brush blocks it
+    /// unless the viewer stands in that same brush.
+    /// </summary>
+    public sealed class SightGrid
+    {
+        public readonly double Cell;
+        public readonly int Cols;
+        public readonly int Rows;
+        public readonly short[] Cells;
+
+        public SightGrid(double width, double height, double cell)
+        {
+            Cell = cell;
+            Cols = Math.Max(1, (int)Math.Ceiling(width / cell));
+            Rows = Math.Max(1, (int)Math.Ceiling(height / cell));
+            Cells = new short[Cols * Rows];
+        }
+
+        public static SightGrid FromManifest(BuildManifest m, double cell = 0.5)
+        {
+            var g = new SightGrid(m.mapWidth, m.mapHeight, cell);
+            for (int zi = 0; zi < m.zones.Count; zi++)
+            {
+                var z = m.zones[zi];
+                if (z.zoneType != "grove") continue;
+                var p = Props.Find(z.props, "blocksSight");
+                if (p != null && p.type == "bool" && !p.@bool) continue;
+                g.FillTriangles(z.vertices, z.triangles, m.mapHeight, (short)(zi + 1));
+            }
+            foreach (var mesh in m.meshes) if (mesh.kind == "wall") g.FillTriangles(mesh.vertices, mesh.triangles, m.mapHeight, -1);
+            return g;
+        }
+
+        void FillTriangles(List<double> vertices, List<int> triangles, double mapHeight, short value)
+        {
+            for (int i = 0; i + 2 < triangles.Count; i += 3)
+            {
+                var a = Coords.FromEngine(vertices[triangles[i] * 3], vertices[triangles[i] * 3 + 2], mapHeight);
+                var b = Coords.FromEngine(vertices[triangles[i + 1] * 3], vertices[triangles[i + 1] * 3 + 2], mapHeight);
+                var c = Coords.FromEngine(vertices[triangles[i + 2] * 3], vertices[triangles[i + 2] * 3 + 2], mapHeight);
+                double area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+                if (Math.Abs(area) < 1e-9) continue;
+                int x0 = Math.Max(0, (int)Math.Floor(Math.Min(a.x, Math.Min(b.x, c.x)) / Cell));
+                int x1 = Math.Min(Cols - 1, (int)Math.Floor(Math.Max(a.x, Math.Max(b.x, c.x)) / Cell));
+                int y0 = Math.Max(0, (int)Math.Floor(Math.Min(a.y, Math.Min(b.y, c.y)) / Cell));
+                int y1 = Math.Min(Rows - 1, (int)Math.Floor(Math.Max(a.y, Math.Max(b.y, c.y)) / Cell));
+                for (int cy = y0; cy <= y1; cy++)
+                    for (int cx = x0; cx <= x1; cx++)
+                    {
+                        var pc = new Vec2((cx + 0.5) * Cell, (cy + 0.5) * Cell);
+                        if (!Geometry.InTriangle(pc, a, b, c)) continue;
+                        int k = cy * Cols + cx;
+                        if (value == -1 || Cells[k] == 0) Cells[k] = value;
+                    }
+            }
+        }
+
+        public int ValueAt(Vec2 p)
+        {
+            int cx = (int)Math.Floor(p.x / Cell);
+            int cy = (int)Math.Floor(p.y / Cell);
+            if (cx < 0 || cy < 0 || cx >= Cols || cy >= Rows) return -1;
+            return Cells[cy * Cols + cx];
+        }
+
+        public int BrushAt(Vec2 p)
+        {
+            int v = ValueAt(p);
+            return v > 0 ? v : 0;
+        }
+
+        bool Blocks(int cx, int cy, int viewerBrush)
+        {
+            if (cx < 0 || cy < 0 || cx >= Cols || cy >= Rows) return true;
+            int v = Cells[cy * Cols + cx];
+            return v == -1 || (v > 0 && v != viewerBrush);
+        }
+
+        /// <summary>True when nothing blocks sight from a to b (the viewer's own cell never blocks).</summary>
+        public bool Clear(Vec2 a, Vec2 b)
+        {
+            double cell = Cell;
+            int viewerBrush = BrushAt(a);
+            int cx = (int)Math.Floor(a.x / cell);
+            int cy = (int)Math.Floor(a.y / cell);
+            int ex = (int)Math.Floor(b.x / cell);
+            int ey = (int)Math.Floor(b.y / cell);
+            double dx = b.x - a.x, dy = b.y - a.y;
+            int stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+            int stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+            double tDeltaX = stepX != 0 ? cell / Math.Abs(dx) : double.PositiveInfinity;
+            double tDeltaY = stepY != 0 ? cell / Math.Abs(dy) : double.PositiveInfinity;
+            double tMaxX = stepX > 0 ? ((cx + 1) * cell - a.x) / dx : stepX < 0 ? (cx * cell - a.x) / dx : double.PositiveInfinity;
+            double tMaxY = stepY > 0 ? ((cy + 1) * cell - a.y) / dy : stepY < 0 ? (cy * cell - a.y) / dy : double.PositiveInfinity;
+            for (int guard = 0; guard < 100000; guard++)
+            {
+                if (cx == ex && cy == ey) return true;
+                if (Math.Min(tMaxX, tMaxY) >= 1) return true;
+                if (tMaxX < tMaxY)
+                {
+                    cx += stepX;
+                    tMaxX += tDeltaX;
+                }
+                else
+                {
+                    cy += stepY;
+                    tMaxY += tDeltaY;
+                }
+                if (Blocks(cx, cy, viewerBrush)) return false;
+            }
+            return true;
+        }
+    }
+
     public static class Geometry
     {
         public static bool InTriangle(Vec2 p, Vec2 a, Vec2 b, Vec2 c)

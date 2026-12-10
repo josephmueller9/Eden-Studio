@@ -21,6 +21,9 @@ export function scenarios(core) {
     list.push({ name: `${a.id}-idle`, project: createArena(a.id), seed: 1, ops: [{ run: 5 }, { snap: true }] });
   }
 
+  // A whole team match with bots on every hero (gold drops, kill credit, bosses, lanterns, fog of war).
+  list.push({ name: 'team-game-autoplay', project: createArena('team-game'), seed: 5, autoplay: true, ops: [...repeat(8, [{ run: 15 }, { snap: true }])] });
+
   list.push({
     name: 'navigation-gap',
     project: createArena('navigation'),
@@ -147,7 +150,7 @@ function nearest(sim, list) {
 
 /** Runs the ops on the TypeScript simulation and returns the expected trace. */
 export function runReference(core, manifest, sc) {
-  const sim = new core.Simulation(manifest, { seed: sc.seed });
+  const sim = new core.Simulation(manifest, { seed: sc.seed, autoplay: !!sc.autoplay });
   const snaps = [];
   const results = [];
   for (const op of sc.ops) {

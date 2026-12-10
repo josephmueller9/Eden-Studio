@@ -6,6 +6,7 @@
  * Eden Studio's servers.
  */
 import { PROJECT_SCHEMA, PROJECT_SCHEMA_VERSION, type EdenProject } from './schema.js';
+import { defaultMatch } from './defaults.js';
 
 export const PORTABLE_FORMAT = 'eden-studio/portable';
 export const PORTABLE_FORMAT_VERSION = 1;
@@ -72,7 +73,8 @@ type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
  * entries here. Migrations must be pure and must never drop developer data silently.
  */
 export const MIGRATIONS: Record<number, Migration> = {
-  // 1: (raw) => ({ ...raw, schemaVersion: 2, newField: defaultValue }),
+  // 2: match settings for team games; the defaults keep every older project behaving as before
+  1: (raw) => ({ ...raw, schemaVersion: 2, match: defaultMatch() }),
 };
 
 export class ProjectFormatError extends Error {}

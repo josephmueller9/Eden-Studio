@@ -13,9 +13,10 @@ import { createRng } from '../ids.js';
 import { fromEngine, propValue, type BuildEntity, type BuildManifest, type BuildProp, type BuildRule, type BuildZone } from '../build.js';
 import type { PropertyValue, Vec2 } from '../schema.js';
 import { defaultRegistry, type Registry } from '../registry.js';
-import { NavGrid } from './nav.js';
+import { NavGrid, SightGrid } from './nav.js';
 
-export type UnitKind = 'player' | 'monster' | 'boss' | 'minion' | 'turret' | 'structure';
+/** 'player' is any hero (the developer's or a bot); 'capture' is a capture point such as a lantern. */
+export type UnitKind = 'player' | 'monster' | 'boss' | 'minion' | 'turret' | 'structure' | 'capture';
 
 export interface Buff {
   buffId: string;
@@ -68,6 +69,34 @@ export interface SimUnit {
   currencies: Record<string, number>;
   zones: string[];
   spawnerId: string;
+  /** Hero controlled by a simple bot (team games), not by the developer. */
+  bot: boolean;
+  /** Who damaged this unit and when: heroes keep the last hits (kill credit), monsters the current fight (helpers). */
+  damageLog: { by: string; t: number }[];
+  /** Direction of the last movement step (for the away-from-base speed bonus). */
+  heading: Vec2 | null;
+  /** Bot: index into its team's lanes. */
+  laneSlot: number;
+}
+
+/** Gold lying on the ground. */
+export interface SimDrop {
+  id: string;
+  pos: Vec2;
+  amount: number;
+  currencyId: string;
+  /** Team that may pick it up before lockedUntil ('' = anyone at once). */
+  ownerTeam: string;
+  lockedUntil: number;
+  /** Time it disappears (Infinity = never). */
+  expiresAt: number;
+  pickupRange: number;
+  shareFraction: number;
+  shareRange: number;
+  assistGold: number;
+  /** Heroes of the owning team who helped; they get assistGold when the owning team picks it up. */
+  helpers: string[];
+  source: string;
 }
 
 export interface SimEvent {
@@ -89,7 +118,10 @@ export interface SimEvent {
     | 'interact'
     | 'blocked'
     | 'path'
-    | 'respawn';
+    | 'respawn'
+    | 'drop'
+    | 'pickup'
+    | 'capture';
   text: string;
   subjectId?: string;
   otherId?: string;
@@ -137,6 +169,8 @@ export interface SimulationOptions {
   cellSize?: number;
   /** Team of the controlled player; defaults to the team of the first player spawn. */
   playerTeam?: string;
+  /** Let a bot control the developer's hero too (automated tests of a whole match). */
+  autoplay?: boolean;
 }
 
 export class Simulation {
@@ -148,6 +182,10 @@ export class Simulation {
   time = 0;
   ended: { winner: string; t: number } | null = null;
   playerId: string | null = null;
+  readonly drops: SimDrop[] = [];
+  /** Team-wide buffs (for example a shop discount for the whole team). */
+  readonly teamBuffs = new Map<string, Buff[]>();
+  readonly sight: SightGrid | null;
 
   private rng: () => number;
   private registry: Registry;
@@ -160,12 +198,18 @@ export class Simulation {
   private warnedRules = new Set<string>();
   private nextUnit = 1;
   private pendingRespawnOverride = new Map<string, number>();
+  private nextDrop = 1;
+  private visible = new Map<string, Set<string>>();
+  private nextVisionAt = 0;
+  private autoplay = false;
 
   constructor(manifest: BuildManifest, options: SimulationOptions = {}) {
     this.manifest = manifest;
     this.rng = createRng(options.seed ?? 1);
     this.registry = options.registry ?? defaultRegistry;
     this.nav = NavGrid.fromManifest(manifest, options.cellSize ?? 0.5);
+    this.sight = this.match.visionEnabled ? SightGrid.fromManifest(manifest, options.cellSize ?? 0.5) : null;
+    this.autoplay = !!options.autoplay;
     for (const z of manifest.zones) {
       const tris: Vec2[][] = [];
       for (let i = 0; i < z.triangles.length; i += 3) {
@@ -189,19 +233,24 @@ export class Simulation {
     const spawns = this.manifest.entities.filter((e) => e.typeId === 'player-spawn');
     const spawn = (playerTeam && spawns.find((s) => s.team === playerTeam)) || spawns[0];
     if (spawn) {
-      const pl = this.manifest.player;
-      const u = this.makeUnit('player', spawn, {
-        name: 'Player',
-        team: spawn.team || playerTeam || 'player',
-        maxHp: pl.maxHp,
-        damage: pl.damage,
-        attackRange: pl.attackRange,
-        attackSpeed: pl.attackSpeed,
-        moveSpeed: pl.moveSpeed,
-        radius: pl.radius,
-      });
+      const u = this.makeHero(spawn, spawn.team || playerTeam || 'player', 'Player', false);
       this.playerId = u.id;
       this.addUnit(u, 'Player spawned');
+      // team games: every team with a spawn gets teamSize heroes; all but the developer's are bots
+      const size = Math.max(1, Math.round(this.match.teamSize));
+      if (size > 1) {
+        const teams: string[] = [];
+        for (const s of spawns) if (s.team && !teams.includes(s.team)) teams.push(s.team);
+        for (const team of teams) {
+          const at = spawns.find((s) => s.team === team)!;
+          const teamName = this.manifest.teams.find((t) => t.id === team)?.name ?? team;
+          for (let i = team === u.team ? 1 : 0; i < size; i++) {
+            const b = this.makeHero(at, team, `${teamName} hero ${i + 1}`, true);
+            b.laneSlot = i;
+            this.addUnit(b, `${b.name} (bot) spawned.`);
+          }
+        }
+      }
     }
     for (const e of this.manifest.entities) {
       if (e.typeId === 'monster' || e.typeId === 'boss') {
@@ -215,9 +264,64 @@ export class Simulation {
         this.addUnit(u);
       } else if (e.typeId === 'treasure-chest') {
         this.chestReadyAt.set(e.id, 0);
+      } else if (e.typeId === 'capture-point') {
+        const hits = Math.max(1, Math.round(num(e.props, 'hitsToClaim', 3)));
+        const u = this.makeUnit('capture', e, { maxHp: hits, damage: 0, armor: 0, moveSpeed: 0, radius: e.radius });
+        this.addUnit(u);
       }
     }
     this.processSpawners();
+  }
+
+  get match() {
+    return (
+      this.manifest.match ?? {
+        teamSize: 1,
+        startingGold: 0,
+        killCreditWindow: 10,
+        heroKillGold: 0,
+        heroKillGoldPercent: 0,
+        awayFromBaseSpeedPercent: 0,
+        awayFromBaseArc: 178,
+        visionEnabled: false,
+        unitVisionRadius: 12,
+        xpPerLevel: 0,
+        maxLevel: 20,
+        respawnAtLevel1: 5,
+        respawnAtMaxLevel: 0,
+      }
+    );
+  }
+
+  private makeHero(spawn: BuildEntity, team: string, name: string, bot: boolean): SimUnit {
+    const pl = this.manifest.player;
+    const u = this.makeUnit('player', spawn, {
+      name,
+      team,
+      maxHp: pl.maxHp,
+      damage: pl.damage,
+      attackRange: pl.attackRange,
+      attackSpeed: pl.attackSpeed,
+      moveSpeed: pl.moveSpeed,
+      radius: pl.radius,
+      aggroRange: 7,
+      bot,
+    });
+    if (this.match.startingGold > 0) {
+      u.currencies.gold = this.match.startingGold;
+      u.gold = this.match.startingGold;
+    }
+    const p = this.nav.nearestWalkable(u.pos, 8);
+    if (p) {
+      u.pos = { ...p };
+      u.home = { ...p };
+    }
+    return u;
+  }
+
+  /** Heroes (the developer's and bots). */
+  get heroes(): SimUnit[] {
+    return this.units.filter((u) => u.kind === 'player');
   }
 
   private makeUnit(kind: UnitKind, e: BuildEntity, o: Partial<SimUnit>): SimUnit {
@@ -232,7 +336,7 @@ export class Simulation {
       team: e.team,
       pos: { ...pos },
       home: { ...pos },
-      radius: kind === 'structure' ? num(p, 'footprint', e.radius) : kind === 'turret' ? e.radius : 0.5,
+      radius: kind === 'structure' ? num(p, 'footprint', e.radius) : kind === 'turret' || kind === 'capture' ? e.radius : 0.5,
       hp: 0,
       maxHp: num(p, 'maxHp', 100),
       damage: num(p, 'damage', 10),
@@ -265,6 +369,10 @@ export class Simulation {
       currencies: {},
       zones: [],
       spawnerId: e.id,
+      bot: false,
+      damageLog: [],
+      heading: null,
+      laneSlot: 0,
       ...o,
     };
     if (kind === 'structure') u.damage = 0;
@@ -307,6 +415,8 @@ export class Simulation {
         const t = this.unit(cmd.targetId);
         if (!t || !t.alive) return 'Nothing to attack there.';
         if (t.team && t.team === pl.team) return 'That unit is on your team.';
+        if (t.kind === 'capture' && !this.isEnemy(pl, t)) return `${t.name} cannot be claimed again.`;
+        if (!this.canSee(pl.team, t)) return `${t.name} is hidden (fog of war).`;
         if (distance(pl.pos, t.pos) > this.reach(pl, t) && !this.nav.findPath(pl.pos, t.pos)) {
           this.emit({ kind: 'path', text: `No walkable route to ${t.name}.`, subjectId: pl.id, otherId: t.id });
           return `${t.name} cannot be reached from here: no walkable route.`;
@@ -334,13 +444,16 @@ export class Simulation {
     this.processSpawners();
     this.processRespawns();
     this.processTimeRules();
+    for (const [team, list] of this.teamBuffs) this.teamBuffs.set(team, list.filter((b) => b.until > this.time));
+    this.updateVision();
     for (const u of [...this.units]) {
       if (!u.alive) continue;
       u.buffs = u.buffs.filter((b) => b.until > this.time);
       u.attackCooldown = Math.max(0, u.attackCooldown - dt);
       switch (u.kind) {
         case 'player':
-          this.updatePlayer(u, dt);
+          if (u.bot || (this.autoplay && u.id === this.playerId)) this.updateBot(u, dt);
+          else this.updatePlayer(u, dt);
           break;
         case 'monster':
         case 'boss':
@@ -357,6 +470,7 @@ export class Simulation {
       }
     }
     this.updateZones(dt);
+    this.updateDrops();
   }
 
   run(seconds: number, dt = 0.05): void {
@@ -442,6 +556,10 @@ export class Simulation {
       u.targetId = null;
       u.path = [];
       u.buffs = [];
+      u.damageLog = [];
+      u.lanePoints = [];
+      u.laneIndex = 0;
+      u.heading = null;
       if (u.kind === 'player') {
         const spawn = this.manifest.entities.find((e) => e.typeId === 'player-spawn' && e.team === u.team) ?? this.manifest.entities.find((e) => e.typeId === 'player-spawn');
         if (spawn) u.pos = this.nav.nearestWalkable(this.entityPos(spawn), 8) ?? this.entityPos(spawn);
@@ -468,13 +586,55 @@ export class Simulation {
   // ------------------------------------------------------------------ movement & combat
 
   private speed(u: SimUnit): number {
-    return this.statWithBuffs(u, 'moveSpeed', u.moveSpeed);
+    let v = this.statWithBuffs(u, 'moveSpeed', u.moveSpeed);
+    const bonus = this.match.awayFromBaseSpeedPercent;
+    if (u.kind === 'player' && bonus > 0 && u.heading) {
+      const f = this.awayFromBase(u.team);
+      if (f) {
+        const cos = u.heading.x * f.x + u.heading.y * f.y;
+        if (cos >= Math.cos(((this.match.awayFromBaseArc / 2) * Math.PI) / 180) - 1e-9) v *= 1 + bonus / 100;
+      }
+    }
+    return v;
   }
 
+  /** Unit vector from a team's base (its player spawn) toward the middle of the map. */
+  awayFromBase(team: string): Vec2 | null {
+    const spawn = this.manifest.entities.find((e) => e.typeId === 'player-spawn' && e.team === team);
+    if (!spawn) return null;
+    const b = this.entityPos(spawn);
+    const dx = this.manifest.mapWidth / 2 - b.x;
+    const dy = this.manifest.mapHeight / 2 - b.y;
+    const len = Math.hypot(dx, dy);
+    return len > 1e-9 ? { x: dx / len, y: dy / len } : null;
+  }
+
+  /** Flat buffs add to the base; percentage buffs add up and apply once (two -10% = -20%). */
   private statWithBuffs(u: SimUnit, stat: string, base: number): number {
-    let v = base;
-    for (const b of u.buffs) if (b.stat === stat) v = b.mode === 'percent' ? v * (1 + b.amount) : v + b.amount;
-    return Math.max(0, v);
+    let flat = 0;
+    let pct = 0;
+    const all = u.kind === 'player' ? [...u.buffs, ...(this.teamBuffs.get(u.team) ?? [])] : u.buffs;
+    for (const b of all) {
+      if (b.stat !== stat) continue;
+      if (b.mode === 'percent') pct += b.amount;
+      else flat += b.amount;
+    }
+    return Math.max(0, (base + flat) * (1 + pct));
+  }
+
+  /** Hero level from experience (1 when levels are off). */
+  level(u: SimUnit): number {
+    const per = this.match.xpPerLevel;
+    if (per <= 0) return 1;
+    return Math.min(Math.max(1, this.match.maxLevel), 1 + Math.floor(u.xp / per));
+  }
+
+  private heroRespawnTime(u: SimUnit): number {
+    const m = this.match;
+    if (m.respawnAtMaxLevel <= 0) return this.manifest.player.respawnTime;
+    const max = Math.max(1, m.maxLevel);
+    const f = max > 1 ? (this.level(u) - 1) / (max - 1) : 1;
+    return Math.round((m.respawnAtLevel1 + (m.respawnAtMaxLevel - m.respawnAtLevel1) * f) * 100) / 100;
   }
 
   private moveAlongPath(u: SimUnit, dt: number): boolean {
@@ -482,6 +642,7 @@ export class Simulation {
     while (budget > 0 && u.path.length) {
       const next = u.path[0];
       const d = distance(u.pos, next);
+      if (d > 1e-9) u.heading = { x: (next.x - u.pos.x) / d, y: (next.y - u.pos.y) / d };
       if (d <= budget) {
         const prev = { ...u.pos };
         u.pos = { ...next };
@@ -528,6 +689,12 @@ export class Simulation {
   private isEnemy(a: SimUnit, b: SimUnit): boolean {
     if (!b.alive || a.id === b.id) return false;
     if (b.kind === 'structure' && !b.destructible) return false;
+    if (a.kind === 'capture') return false;
+    if (b.kind === 'capture') {
+      // only heroes claim capture points; a claimed one that cannot be reclaimed is no longer a target
+      if (a.kind !== 'player' || b.team === a.team) return false;
+      return !b.team || bool(this.spawnerProps(b), 'reclaimable', true);
+    }
     const neutralA = a.kind === 'monster' || a.kind === 'boss';
     const neutralB = b.kind === 'monster' || b.kind === 'boss';
     if (neutralA) return b.kind === 'player' || b.id === a.lastAttackerId;
@@ -567,10 +734,28 @@ export class Simulation {
       }
       return;
     }
+    if (t.kind === 'capture') {
+      // every attack is one hit, whatever its damage
+      if (!source || source.kind !== 'player') return;
+      t.hp -= 1;
+      if (t.hp <= 0) {
+        const before = t.team;
+        t.team = source.team;
+        t.hp = t.maxHp;
+        const teamName = this.manifest.teams.find((x) => x.id === source.team)?.name ?? source.team;
+        this.emit({ kind: 'capture', text: `${source.name} claimed ${t.name} for ${teamName}${before ? ` (taken from ${this.manifest.teams.find((x) => x.id === before)?.name ?? before})` : ''}.`, subjectId: t.id, otherId: source.id });
+        this.nextVisionAt = this.time;
+      }
+      return;
+    }
     const armor = ignoreArmor ? 0 : this.statWithBuffs(t, 'armor', t.armor);
     const dealt = (amount * 100) / (100 + armor);
     t.hp -= dealt;
     if (source) {
+      if (source.kind === 'player' && (t.kind === 'player' || t.kind === 'monster' || t.kind === 'boss')) {
+        t.damageLog.push({ by: source.id, t: this.time });
+        if (t.kind === 'player') t.damageLog = t.damageLog.filter((d) => this.time - d.t <= this.match.killCreditWindow);
+      }
       t.lastAttackerId = source.id;
       if ((t.kind === 'monster' || t.kind === 'boss') && t.state === 'idle' && t.aggression !== 'passive') {
         t.targetId = source.id;
@@ -588,8 +773,29 @@ export class Simulation {
     t.path = [];
     t.targetId = null;
     this.emit({ kind: 'death', text: `${t.name} died${killer ? ` (killed by ${killer.name})` : ''}.`, subjectId: t.id, otherId: killer?.id });
+    // kill credit: a hero finished by a turret, minion or monster counts for the last enemy hero who hit it recently
+    if (t.kind === 'player' && (!killer || killer.kind !== 'player')) {
+      const last = [...t.damageLog].reverse().find((d) => this.time - d.t <= this.match.killCreditWindow && this.unit(d.by)?.team !== t.team);
+      const credited = this.unit(last?.by);
+      if (credited) {
+        this.emit({ kind: 'reward', text: `${credited.name} gets the kill credit for ${t.name}: last enemy hero to hit them (${(this.time - last!.t).toFixed(1)} s ago).`, subjectId: credited.id, otherId: t.id });
+        killer = credited;
+      }
+    }
+    if (t.kind === 'player' && killer && killer.kind === 'player' && killer.team !== t.team) {
+      const bounty = Math.round(this.match.heroKillGold + ((t.currencies.gold ?? 0) * this.match.heroKillGoldPercent) / 100);
+      if (bounty > 0) this.giveCurrency(killer, 'gold', bounty, `for killing ${t.name}`);
+    }
+    const sp = this.spawnerProps(t);
+    const dropped = t.goldReward > 0 && str(sp, 'rewardDelivery', 'direct') === 'drop' && (t.kind === 'minion' || t.kind === 'monster' || t.kind === 'boss');
+    if (dropped) this.dropGold(t, killer, sp);
+    else if (killer && killer.kind === 'player') {
+      const assist = num(sp, 'assistGold', 0);
+      if (assist > 0) for (const h of this.helpers(t, killer.team)) if (h.id !== killer.id) this.giveCurrency(h, 'gold', assist, `for helping to kill ${t.name}`);
+    }
+    t.damageLog = [];
     if (killer && killer.kind === 'player') {
-      if (t.goldReward > 0) this.giveCurrency(killer, 'gold', t.goldReward, `for killing ${t.name}`);
+      if (t.goldReward > 0 && !dropped) this.giveCurrency(killer, 'gold', t.goldReward, `for killing ${t.name}`);
       if (t.xpReward > 0) {
         killer.xp += t.xpReward;
         this.emit({ kind: 'reward', text: `${killer.name} gained ${t.xpReward} experience for killing ${t.name}.`, subjectId: killer.id, otherId: t.id });
@@ -602,7 +808,7 @@ export class Simulation {
     if (this.ended) return;
     if (t.kind === 'monster' || t.kind === 'boss' || t.kind === 'player') {
       const override = this.pendingRespawnOverride.get(t.id);
-      const delay = override ?? (t.kind === 'player' ? this.manifest.player.respawnTime : num(this.spawnerProps(t), 'respawnTime', 60));
+      const delay = override ?? (t.kind === 'player' ? this.heroRespawnTime(t) : num(this.spawnerProps(t), 'respawnTime', 60));
       if (delay > 0) this.respawnQueue.push({ at: this.time + delay, unitId: t.id });
       else this.emit({ kind: 'respawn', text: `${t.name} will not respawn (respawn time is 0).`, subjectId: t.id });
     }
@@ -613,7 +819,9 @@ export class Simulation {
   }
 
   private pickTarget(u: SimUnit, range: number, center: Vec2, filter?: (t: SimUnit) => boolean): SimUnit | undefined {
-    const candidates = this.units.filter((t) => this.isEnemy(u, t) && distance(center, t.pos) <= range + t.radius && (!filter || filter(t)));
+    const candidates = this.units.filter(
+      (t) => this.isEnemy(u, t) && distance(center, t.pos) <= range + t.radius && (!filter || filter(t)) && (!u.team || this.canSee(u.team, t)),
+    );
     if (!candidates.length) return undefined;
     if (u.targetPriority === 'lowest-hp') return candidates.sort((a, b) => a.hp - b.hp)[0];
     if (u.targetPriority === 'first-attacker' && u.lastAttackerId) {
@@ -645,6 +853,41 @@ export class Simulation {
   }
 
   private updateMonster(u: SimUnit, dt: number): void {
+    const sp = this.spawnerProps(u);
+    const arena = num(sp, 'arenaRadius', 0);
+    const stationary = bool(sp, 'stationary', false);
+    const regen = num(sp, 'regenPercentPerSecond', 0);
+    if (u.state === 'idle' && regen > 0 && u.hp < u.maxHp) {
+      u.hp = Math.min(u.maxHp, u.hp + ((u.maxHp * regen) / 100) * dt);
+      if (u.hp >= u.maxHp) {
+        u.damageLog = [];
+        this.emit({ kind: 'reset', text: `${u.name} healed back to full HP.`, subjectId: u.id });
+      }
+    }
+    if (arena > 0 && u.state === 'chasing') {
+      const inside = this.units.filter((h) => h.kind === 'player' && h.alive && distance(h.pos, u.home) <= arena);
+      if (!inside.length) {
+        this.emit({ kind: 'leash', text: `${u.name} stopped fighting: no hero is left in its arena (${arena} m).`, subjectId: u.id });
+        u.state = stationary || distance(u.pos, u.home) < 0.5 ? 'idle' : 'returning';
+        u.targetId = null;
+        u.path = [];
+        return;
+      }
+      const dps = num(sp, 'arenaDamagePerSecond', 0);
+      const slow = num(sp, 'arenaSlowPercent', 0);
+      for (const h of inside) {
+        if (slow > 0) {
+          h.buffs = h.buffs.filter((b) => b.buffId !== `arena:${u.id}`);
+          h.buffs.push({ buffId: `arena:${u.id}`, stat: 'moveSpeed', amount: -slow / 100, mode: 'percent', until: this.time + 0.15 });
+        }
+        if (dps > 0) this.applyDamage(h, dps * dt, u, true);
+      }
+      const cur = this.unit(u.targetId);
+      if (!cur || !cur.alive || !inside.includes(cur)) {
+        const next = [...inside].filter((h) => h.alive).sort((a, b) => distance(u.pos, a.pos) - distance(u.pos, b.pos))[0];
+        u.targetId = next?.id ?? null;
+      }
+    }
     const fromHome = distance(u.pos, u.home);
     if (u.state === 'returning') {
       if (!u.path.length) u.path = this.nav.findPath(u.pos, u.home) ?? [];
@@ -652,8 +895,9 @@ export class Simulation {
       if (arrived) {
         u.state = 'idle';
         u.path = [];
-        if (u.resetOnLeash && u.hp < u.maxHp) {
+        if (u.resetOnLeash && u.hp < u.maxHp && regen <= 0) {
           u.hp = u.maxHp;
+          u.damageLog = [];
           this.emit({ kind: 'reset', text: `${u.name} returned home and healed to full HP.`, subjectId: u.id });
         }
       }
@@ -661,6 +905,15 @@ export class Simulation {
     }
     if (u.state === 'chasing') {
       const t = this.unit(u.targetId);
+      if (stationary) {
+        if (!t || !t.alive) {
+          u.targetId = null;
+          if (arena <= 0) u.state = 'idle';
+          return;
+        }
+        if (distance(u.pos, t.pos) <= this.reach(u, t)) this.tryAttack(u, t);
+        return;
+      }
       if (fromHome > u.leashRange) {
         this.emit({
           kind: 'leash',
@@ -687,7 +940,7 @@ export class Simulation {
     }
     // idle
     if (u.aggression !== 'aggressive') return;
-    const t = this.pickTarget(u, u.aggroRange, u.pos, (c) => distance(u.home, c.pos) <= u.leashRange);
+    const t = this.pickTarget(u, u.aggroRange, u.pos, (c) => distance(u.home, c.pos) <= (arena > 0 ? arena : u.leashRange));
     if (t) {
       u.targetId = t.id;
       u.state = 'chasing';
@@ -754,6 +1007,193 @@ export class Simulation {
       u.targetId = t?.id ?? null;
     }
     if (t) this.tryAttack(u, t);
+  }
+
+  // ------------------------------------------------------------------ team games: bots, gold drops, vision
+
+  /** Heroes of a team who damaged this unit (its current fight; for heroes, the kill-credit window). */
+  private helpers(t: SimUnit, team: string): SimUnit[] {
+    const out: SimUnit[] = [];
+    for (const d of t.damageLog) {
+      const h = this.unit(d.by);
+      if (h && h.kind === 'player' && h.team === team && !out.includes(h)) out.push(h);
+    }
+    return out;
+  }
+
+  private otherTeam(team: string): string {
+    return this.manifest.teams.find((x) => x.id !== team)?.id ?? '';
+  }
+
+  private dropGold(t: SimUnit, killer: SimUnit | null, sp: BuildProp[]): void {
+    const owner = str(sp, 'dropOwner', t.kind === 'minion' ? 'opposite-team' : 'killer-team') === 'opposite-team' ? (t.team ? this.otherTeam(t.team) : '') : killer?.team ?? '';
+    const lock = num(sp, 'dropLockTime', 20);
+    const life = num(sp, 'dropLifetime', 60);
+    const d: SimDrop = {
+      id: `d${this.nextDrop++}`,
+      pos: { ...t.pos },
+      amount: t.goldReward,
+      currencyId: 'gold',
+      ownerTeam: owner,
+      lockedUntil: owner ? this.time + lock : this.time,
+      expiresAt: life > 0 ? this.time + life : Infinity,
+      pickupRange: num(sp, 'dropPickupRange', 2),
+      shareFraction: num(sp, 'dropShareFraction', 0),
+      shareRange: num(sp, 'dropShareRange', 10),
+      assistGold: num(sp, 'assistGold', 0),
+      helpers: owner ? this.helpers(t, owner).map((h) => h.id) : [],
+      source: t.name,
+    };
+    this.drops.push(d);
+    const ownerName = owner ? this.manifest.teams.find((x) => x.id === owner)?.name ?? owner : '';
+    this.emit({
+      kind: 'drop',
+      text: `${t.name} dropped ${d.amount} gold${owner ? ` for ${ownerName} (anyone may take it after ${lock} s)` : ' (anyone may take it)'}.`,
+      subjectId: t.id,
+    });
+  }
+
+  /** Who may pick a drop up now. */
+  canPickUp(d: SimDrop, hero: SimUnit): boolean {
+    return !d.ownerTeam || hero.team === d.ownerTeam || this.time >= d.lockedUntil;
+  }
+
+  private updateDrops(): void {
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      if (this.time >= d.expiresAt) {
+        this.drops.splice(i, 1);
+        this.emit({ kind: 'drop', text: `${d.amount} gold from ${d.source} disappeared: nobody picked it up.` });
+        continue;
+      }
+      let best: SimUnit | undefined;
+      let bestD = Infinity;
+      for (const h of this.units) {
+        if (h.kind !== 'player' || !h.alive || !this.canPickUp(d, h)) continue;
+        const dd = distance(h.pos, d.pos);
+        if (dd <= d.pickupRange && dd < bestD) {
+          best = h;
+          bestD = dd;
+        }
+      }
+      if (!best) continue;
+      this.drops.splice(i, 1);
+      this.giveCurrency(best, d.currencyId, d.amount, `picked up from ${d.source}`);
+      this.emit({ kind: 'pickup', text: `${best.name} picked up ${d.amount} gold from ${d.source}.`, subjectId: best.id });
+      if (d.shareFraction > 0) {
+        let ally: SimUnit | undefined;
+        let ad = Infinity;
+        for (const h of this.units) {
+          if (h.kind !== 'player' || !h.alive || h.id === best.id || h.team !== best.team) continue;
+          const dd = distance(h.pos, best.pos);
+          if (dd <= d.shareRange && dd < ad) {
+            ally = h;
+            ad = dd;
+          }
+        }
+        const share = Math.round((d.amount * d.shareFraction) / 100);
+        if (ally && share > 0) this.giveCurrency(ally, d.currencyId, share, `shared by ${best.name} (${d.shareFraction}% of the pick-up)`);
+      }
+      if (d.assistGold > 0 && best.team === d.ownerTeam) {
+        for (const id of d.helpers) {
+          const h = this.unit(id);
+          if (h && h.id !== best.id) this.giveCurrency(h, d.currencyId, d.assistGold, `for helping to kill ${d.source}`);
+        }
+      }
+    }
+  }
+
+  /** Whether a team sees a unit (always true without fog of war). */
+  canSee(team: string, t: SimUnit): boolean {
+    if (!this.sight || !team || t.team === team) return true;
+    // buildings and capture points are part of the map: always shown
+    if (t.kind === 'turret' || t.kind === 'structure' || t.kind === 'capture') return true;
+    return this.visible.get(team)?.has(t.id) ?? false;
+  }
+
+  /** Ids of the units a team sees right now (every unit without fog of war). */
+  visibleTo(team: string): Set<string> {
+    if (!this.sight) return new Set(this.units.map((u) => u.id));
+    const out = new Set(this.visible.get(team) ?? []);
+    for (const u of this.units) if (u.team === team || u.kind === 'turret' || u.kind === 'structure' || u.kind === 'capture') out.add(u.id);
+    return out;
+  }
+
+  /** Whether a team sees a map point (for drawing fog and drops). */
+  seesPoint(team: string, p: Vec2): boolean {
+    if (!this.sight) return true;
+    for (const v of this.units) {
+      if (!v.alive || v.team !== team) continue;
+      const r = v.kind === 'capture' ? num(this.spawnerProps(v), 'visionRadius', 10) : this.match.unitVisionRadius;
+      if (distance(v.pos, p) <= r && this.sight.clear(v.pos, p)) return true;
+    }
+    return false;
+  }
+
+  private updateVision(): void {
+    if (!this.sight || this.time + 1e-9 < this.nextVisionAt) return;
+    this.nextVisionAt = this.time + 0.2;
+    const teams = this.manifest.teams.map((t) => t.id);
+    for (const team of teams) {
+      const seen = new Set<string>();
+      const viewers = this.units.filter((v) => v.alive && v.team === team);
+      for (const t of this.units) {
+        if (!t.alive || t.team === team) continue;
+        for (const v of viewers) {
+          const r = v.kind === 'capture' ? num(this.spawnerProps(v), 'visionRadius', 10) : this.match.unitVisionRadius;
+          if (distance(v.pos, t.pos) <= r + t.radius && this.sight.clear(v.pos, t.pos)) {
+            seen.add(t.id);
+            break;
+          }
+        }
+      }
+      this.visible.set(team, seen);
+    }
+  }
+
+  /** A simple bot hero: walks its team's lanes, fights what it sees, claims capture points, picks up gold. */
+  private updateBot(u: SimUnit, dt: number): void {
+    let t = this.unit(u.targetId);
+    if (t && (!t.alive || !this.isEnemy(u, t) || distance(u.pos, t.pos) > u.aggroRange * 1.6 || !this.canSee(u.team, t))) {
+      t = undefined;
+      u.targetId = null;
+    }
+    if (!t) {
+      t = this.pickTarget(u, u.aggroRange, u.pos, (c) => c.kind !== 'monster' && c.kind !== 'boss');
+      if (t) {
+        u.targetId = t.id;
+        u.path = [];
+      }
+    }
+    if (t) {
+      if (distance(u.pos, t.pos) <= this.reach(u, t)) {
+        u.path = [];
+        this.tryAttack(u, t);
+      } else this.moveToward(u, t.pos, dt);
+      return;
+    }
+    // gold it may pick up close by
+    const near = this.drops.filter((d) => this.canPickUp(d, u) && distance(u.pos, d.pos) <= 8).sort((a, b) => distance(u.pos, a.pos) - distance(u.pos, b.pos))[0];
+    if (near) {
+      this.moveToward(u, near.pos, dt);
+      return;
+    }
+    // follow a lane of its team
+    const lanes = this.manifest.paths.filter((p) => p.kind === 'lane' && p.team === u.team);
+    if (!lanes.length) return;
+    if (!u.lanePoints.length || u.state === 'dead') {
+      const lane = lanes[u.laneSlot % lanes.length];
+      u.lanePoints = lane.points.map((p) => fromEngine(p, this.manifest.mapHeight));
+      u.laneIndex = 0;
+    }
+    if (u.laneIndex >= u.lanePoints.length) return;
+    const wp = u.lanePoints[u.laneIndex];
+    if (distance(u.pos, wp) < 1.5) {
+      u.laneIndex++;
+      u.path = [];
+      return;
+    }
+    this.moveToward(u, wp, dt);
   }
 
   // ------------------------------------------------------------------ zones
@@ -864,7 +1304,7 @@ export class Simulation {
     if (str(v.props, 'purchaseRestriction', 'anyone') === 'same-team' && v.team && v.team !== pl.team) return `Only team ${v.team} can buy here.`;
     const item = this.manifest.items.find((i) => i.id === itemId);
     if (!item) return 'Unknown item.';
-    const price = Math.round(item.price * num(v.props, 'priceMultiplier', 1));
+    const price = Math.round(item.price * num(v.props, 'priceMultiplier', 1) * this.statWithBuffs(pl, 'shopPrice', 1));
     const have = pl.currencies.gold ?? 0;
     if (have < price) return `Not enough gold (${have} of ${price}).`;
     pl.currencies.gold = have - price;
@@ -1058,11 +1498,21 @@ export class Simulation {
         return `rolled loot for ${to.map((u) => u.name).join(', ') || 'no one'}`;
       }
       case 'buff.apply': {
-        const u = this.target(props, ctx);
         const b = this.manifest.buffs.find((x) => x.id === str(props, 'buffId', ''));
+        if (b && str(props, 'target', 'subject') === 'killer-team') {
+          const team = ctx.killer?.team ?? '';
+          if (!team) return 'no team to give the buff to';
+          const list = (this.teamBuffs.get(team) ?? []).filter((x) => b.stacking === 'add' || x.buffId !== b.id);
+          list.push({ buffId: b.id, stat: b.stat, amount: b.amount, mode: b.mode, until: b.duration > 0 ? this.time + b.duration : Infinity });
+          this.teamBuffs.set(team, list);
+          const stacks = list.filter((x) => x.buffId === b.id).length;
+          return `applied ${b.name} to every hero of team ${this.manifest.teams.find((x) => x.id === team)?.name ?? team} ${b.duration > 0 ? `for ${b.duration} s` : 'until the match ends'}${stacks > 1 ? ` (${stacks} stacks)` : ''}`;
+        }
+        const u = this.target(props, ctx);
         if (!u || !b) return 'no buff target';
-        u.buffs.push({ buffId: b.id, stat: b.stat, amount: b.amount, mode: b.mode, until: this.time + b.duration });
-        return `applied ${b.name} to ${u.name} for ${b.duration} s`;
+        if (b.stacking !== 'add') u.buffs = u.buffs.filter((x) => x.buffId !== b.id);
+        u.buffs.push({ buffId: b.id, stat: b.stat, amount: b.amount, mode: b.mode, until: b.duration > 0 ? this.time + b.duration : Infinity });
+        return `applied ${b.name} to ${u.name} ${b.duration > 0 ? `for ${b.duration} s` : 'until the match ends'}`;
       }
       case 'unit.heal': {
         const u = this.target(props, ctx);

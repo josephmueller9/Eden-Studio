@@ -85,6 +85,9 @@ namespace EdenStudio.Core
             // fight: the character attacks the nearest monster; the monster takes damage
             var sim2 = new Simulation(m, nav, 2);
             var p2 = sim2.Player;
+            // monsters with a first-spawn delay (for example a boss at 2:00): wait until one appears
+            for (int i = 0; i < 12000 && !sim2.Units.Any(u => (u.kind == "monster" || u.kind == "boss") && u.alive) && sim2.Ended == null; i++) sim2.Step();
+            if (!p2.alive) for (int i = 0; i < 2400 && !p2.alive && sim2.Ended == null; i++) sim2.Step();
             var monsters = sim2.Units.Where(u => (u.kind == "monster" || u.kind == "boss") && u.alive).OrderBy(u => Vec2.Distance(u.pos, p2.pos)).ToList();
             var monster = monsters.FirstOrDefault(u => nav.FindPath(p2.pos, u.pos) != null);
             if (monsters.Count > 0 && monster == null)
@@ -94,6 +97,12 @@ namespace EdenStudio.Core
             }
             if (monster != null)
             {
+                // fog of war: walk toward the monster until the character can see it
+                if (!sim2.CanSee(p2.team, monster))
+                {
+                    sim2.Move(monster.pos.x, monster.pos.y);
+                    for (int i = 0; i < 1200 && p2.alive && monster.alive && !sim2.CanSee(p2.team, monster); i++) sim2.Step();
+                }
                 string attack = sim2.Attack(monster.id);
                 var states = new List<string>();
                 double playerHp = p2.hp;

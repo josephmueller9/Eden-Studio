@@ -5,7 +5,7 @@
  "generator": "Eden Studio 0.1.0",
  "project": {
   "schema": "eden-studio/project",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "prj_kz698nqx01",
   "name": "MOBA example",
   "createdAt": "2026-01-01T00:00:00.000Z",
@@ -111,6 +111,21 @@
     "respawnTime": 8
    },
    "configured": true
+  },
+  "match": {
+   "teamSize": 1,
+   "startingGold": 0,
+   "killCreditWindow": 10,
+   "heroKillGold": 0,
+   "heroKillGoldPercent": 0,
+   "awayFromBaseSpeedPercent": 0,
+   "awayFromBaseArc": 178,
+   "visionEnabled": false,
+   "unitVisionRadius": 12,
+   "xpPerLevel": 0,
+   "maxLevel": 20,
+   "respawnAtLevel1": 5,
+   "respawnAtMaxLevel": 0
   },
   "modes": [
    {

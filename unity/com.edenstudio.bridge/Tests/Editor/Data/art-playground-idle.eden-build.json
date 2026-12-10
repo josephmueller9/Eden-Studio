@@ -8,7 +8,7 @@
  "mapId": "map_fupkb2xw02",
  "mapName": "Art playground",
  "generatedAt": "2026-01-01T00:00:00.000Z",
- "contentHash": "67140ec8",
+ "contentHash": "0fddf2d2",
  "mapWidth": 40,
  "mapHeight": 40,
  "coordinateNote": "Meters, Y up. Map (x, y) -> engine (x, 0, mapHeight - y). Yaw: degrees clockwise from +Z.",
@@ -848,7 +848,39 @@
      "list": []
     },
     {
+     "key": "arenaDamagePerSecond",
+     "type": "number",
+     "num": 0,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "arenaRadius",
+     "type": "number",
+     "num": 0,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "arenaSlowPercent",
+     "type": "number",
+     "num": 0,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
      "key": "armor",
+     "type": "number",
+     "num": 0,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "assistGold",
      "type": "number",
      "num": 0,
      "str": "",
@@ -875,6 +907,54 @@
      "key": "damage",
      "type": "number",
      "num": 25,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropLifetime",
+     "type": "number",
+     "num": 60,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropLockTime",
+     "type": "number",
+     "num": 20,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropOwner",
+     "type": "string",
+     "num": 0,
+     "str": "killer-team",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropPickupRange",
+     "type": "number",
+     "num": 2,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropShareFraction",
+     "type": "number",
+     "num": 0,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropShareRange",
+     "type": "number",
+     "num": 10,
      "str": "",
      "bool": false,
      "list": []
@@ -928,6 +1008,14 @@
      "list": []
     },
     {
+     "key": "regenPercentPerSecond",
+     "type": "number",
+     "num": 0,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
      "key": "resetOnLeash",
      "type": "bool",
      "num": 0,
@@ -944,9 +1032,25 @@
      "list": []
     },
     {
+     "key": "rewardDelivery",
+     "type": "string",
+     "num": 0,
+     "str": "direct",
+     "bool": false,
+     "list": []
+    },
+    {
      "key": "spawnCount",
      "type": "number",
      "num": 1,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "stationary",
+     "type": "bool",
+     "num": 0,
      "str": "",
      "bool": false,
      "list": []
@@ -968,7 +1072,7 @@
      "list": []
     }
    ],
-   "hash": "5888e3ac"
+   "hash": "dad89244"
   },
   {
    "id": "ent_nqx4f2ps0h",
@@ -1550,6 +1654,21 @@
   "attackRange": 2.2,
   "attackSpeed": 1,
   "respawnTime": 8
+ },
+ "match": {
+  "teamSize": 1,
+  "startingGold": 0,
+  "killCreditWindow": 10,
+  "heroKillGold": 0,
+  "heroKillGoldPercent": 0,
+  "awayFromBaseSpeedPercent": 0,
+  "awayFromBaseArc": 178,
+  "visionEnabled": false,
+  "unitVisionRadius": 12,
+  "xpPerLevel": 0,
+  "maxLevel": 20,
+  "respawnAtLevel1": 5,
+  "respawnAtMaxLevel": 0
  },
  "visual": {
   "name": "Default look",

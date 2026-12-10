@@ -67,7 +67,8 @@ machine).
 ### Unity bridge without Unity (`npm run unity:check`)
 
 1. Builds the core and generates manifests for scripted scenarios (every test arena, a wall with a
-   gap, a lane with minions, a monster camp with bounty/loot/buff/timed rules, and the full example map)
+   gap, a lane with minions, a monster camp with bounty/loot/buff/timed rules, the full example map,
+   and a 120 s team match played by bots only: gold drops, kill credit, boss arenas, lanterns, fog of war)
    and checks them for JsonUtility compatibility.
 2. Replays each scenario in the TypeScript simulation and in the C# port shipped in the package
    (`Runtime/Core`) and compares every unit (position within 2 cm, HP, state, gold, XP, items) at every

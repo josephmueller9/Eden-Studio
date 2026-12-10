@@ -8,7 +8,7 @@
  "mapId": "map_6lo7q90f02",
  "mapName": "Navigation test",
  "generatedAt": "2026-01-01T00:00:00.000Z",
- "contentHash": "12237f95",
+ "contentHash": "1fc9623e",
  "mapWidth": 40,
  "mapHeight": 40,
  "coordinateNote": "Meters, Y up. Map (x, y) -> engine (x, 0, mapHeight - y). Yaw: degrees clockwise from +Z.",
@@ -1239,6 +1239,21 @@
   "attackRange": 2.2,
   "attackSpeed": 1,
   "respawnTime": 8
+ },
+ "match": {
+  "teamSize": 1,
+  "startingGold": 0,
+  "killCreditWindow": 10,
+  "heroKillGold": 0,
+  "heroKillGoldPercent": 0,
+  "awayFromBaseSpeedPercent": 0,
+  "awayFromBaseArc": 178,
+  "visionEnabled": false,
+  "unitVisionRadius": 12,
+  "xpPerLevel": 0,
+  "maxLevel": 20,
+  "respawnAtLevel1": 5,
+  "respawnAtMaxLevel": 0
  },
  "visual": {
   "name": "Default look",

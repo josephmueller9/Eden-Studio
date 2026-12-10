@@ -230,8 +230,30 @@ namespace EdenStudio.Core
         public string stat = "";
         public double amount;
         public string mode = "percent";
+        /// <summary>Seconds; 0 = until the match ends.</summary>
         public double duration;
         public string kind = "buff";
+        /// <summary>refresh (default) or add (stacks; percentages add up).</summary>
+        public string stacking = "refresh";
+    }
+
+    /// <summary>Match-wide team-game settings (mirrors MatchConfig). Defaults keep older manifests behaving as before.</summary>
+    [Serializable]
+    public class BuildMatch
+    {
+        public double teamSize = 1;
+        public double startingGold;
+        public double killCreditWindow = 10;
+        public double heroKillGold;
+        public double heroKillGoldPercent;
+        public double awayFromBaseSpeedPercent;
+        public double awayFromBaseArc = 178;
+        public bool visionEnabled;
+        public double unitVisionRadius = 12;
+        public double xpPerLevel;
+        public double maxLevel = 20;
+        public double respawnAtLevel1 = 5;
+        public double respawnAtMaxLevel;
     }
 
     [Serializable]
@@ -256,6 +278,7 @@ namespace EdenStudio.Core
         public List<BuildZone> zones = new List<BuildZone>();
         public List<BuildRule> rules = new List<BuildRule>();
         public BuildPlayer player = new BuildPlayer();
+        public BuildMatch match = new BuildMatch();
         public BuildVisual visual = new BuildVisual();
         public List<BuildTeam> teams = new List<BuildTeam>();
         public List<BuildNamed> currencies = new List<BuildNamed>();

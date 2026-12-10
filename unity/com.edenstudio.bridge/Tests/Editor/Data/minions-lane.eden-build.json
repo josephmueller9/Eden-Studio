@@ -8,7 +8,7 @@
  "mapId": "map_7qtg3elk02",
  "mapName": "Lane test",
  "generatedAt": "2026-01-01T00:00:00.000Z",
- "contentHash": "de7942c5",
+ "contentHash": "3a4ce8af",
  "mapWidth": 80,
  "mapHeight": 80,
  "coordinateNote": "Meters, Y up. Map (x, y) -> engine (x, 0, mapHeight - y). Yaw: degrees clockwise from +Z.",
@@ -85,6 +85,62 @@
    "runtimeSupported": true,
    "props": [
     {
+     "key": "assistGold",
+     "type": "number",
+     "num": 0,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropLifetime",
+     "type": "number",
+     "num": 60,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropLockTime",
+     "type": "number",
+     "num": 20,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropOwner",
+     "type": "string",
+     "num": 0,
+     "str": "opposite-team",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropPickupRange",
+     "type": "number",
+     "num": 2,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropShareFraction",
+     "type": "number",
+     "num": 0,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropShareRange",
+     "type": "number",
+     "num": 10,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
      "key": "firstWaveTime",
      "type": "number",
      "num": 2,
@@ -157,6 +213,14 @@
      "list": []
     },
     {
+     "key": "rewardDelivery",
+     "type": "string",
+     "num": 0,
+     "str": "direct",
+     "bool": false,
+     "list": []
+    },
+    {
      "key": "waveInterval",
      "type": "number",
      "num": 20,
@@ -173,7 +237,7 @@
      "list": []
     }
    ],
-   "hash": "838e7ca6"
+   "hash": "b381571f"
   },
   {
    "id": "ent_velk769k0f",
@@ -192,6 +256,62 @@
    "blocking": false,
    "runtimeSupported": true,
    "props": [
+    {
+     "key": "assistGold",
+     "type": "number",
+     "num": 0,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropLifetime",
+     "type": "number",
+     "num": 60,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropLockTime",
+     "type": "number",
+     "num": 20,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropOwner",
+     "type": "string",
+     "num": 0,
+     "str": "opposite-team",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropPickupRange",
+     "type": "number",
+     "num": 2,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropShareFraction",
+     "type": "number",
+     "num": 0,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
+    {
+     "key": "dropShareRange",
+     "type": "number",
+     "num": 10,
+     "str": "",
+     "bool": false,
+     "list": []
+    },
     {
      "key": "firstWaveTime",
      "type": "number",
@@ -265,6 +385,14 @@
      "list": []
     },
     {
+     "key": "rewardDelivery",
+     "type": "string",
+     "num": 0,
+     "str": "direct",
+     "bool": false,
+     "list": []
+    },
+    {
      "key": "waveInterval",
      "type": "number",
      "num": 20,
@@ -281,7 +409,7 @@
      "list": []
     }
    ],
-   "hash": "feff40a4"
+   "hash": "5a1e6225"
   },
   {
    "id": "ent_jmp0nu5o0g",
@@ -662,6 +790,21 @@
   "attackRange": 2.2,
   "attackSpeed": 1,
   "respawnTime": 8
+ },
+ "match": {
+  "teamSize": 1,
+  "startingGold": 0,
+  "killCreditWindow": 10,
+  "heroKillGold": 0,
+  "heroKillGoldPercent": 0,
+  "awayFromBaseSpeedPercent": 0,
+  "awayFromBaseArc": 178,
+  "visionEnabled": false,
+  "unitVisionRadius": 12,
+  "xpPerLevel": 0,
+  "maxLevel": 20,
+  "respawnAtLevel1": 5,
+  "respawnAtMaxLevel": 0
  },
  "visual": {
   "name": "Default look",

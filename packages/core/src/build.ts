@@ -26,7 +26,7 @@ import type { EdenProject, GameMap, PolygonGeom, PropertyBag, PropertyValue, Rin
 import { defaultRegistry, type Registry } from './registry.js';
 import { entityValues, numberValue } from './entities.js';
 import { ruleRuntimeSupport, scopeRank } from './rules.js';
-import { defaultVisualProfile } from './defaults.js';
+import { defaultMatch, defaultVisualProfile } from './defaults.js';
 import { validateProject } from './validation.js';
 
 export const BUILD_FORMAT = 'eden-build';
@@ -157,6 +157,23 @@ export interface BuildPlayer {
   respawnTime: number;
 }
 
+/** Match-wide team-game settings (see MatchConfig). */
+export interface BuildMatch {
+  teamSize: number;
+  startingGold: number;
+  killCreditWindow: number;
+  heroKillGold: number;
+  heroKillGoldPercent: number;
+  awayFromBaseSpeedPercent: number;
+  awayFromBaseArc: number;
+  visionEnabled: boolean;
+  unitVisionRadius: number;
+  xpPerLevel: number;
+  maxLevel: number;
+  respawnAtLevel1: number;
+  respawnAtMaxLevel: number;
+}
+
 export interface BuildVisual {
   name: string;
   style: string;
@@ -225,6 +242,7 @@ export interface BuildBuff {
   mode: string;
   duration: number;
   kind: string;
+  stacking: string;
 }
 
 export interface BuildManifest {
@@ -247,6 +265,7 @@ export interface BuildManifest {
   zones: BuildZone[];
   rules: BuildRule[];
   player: BuildPlayer;
+  match: BuildMatch;
   visual: BuildVisual;
   teams: BuildTeam[];
   currencies: BuildNamed[];
@@ -543,12 +562,13 @@ export function buildManifest(project: EdenProject, mapId: string, options: Buil
     zones,
     rules,
     player,
+    match: { ...defaultMatch(), ...(project.match ?? {}) },
     visual,
     teams: project.teams.map((t) => ({ ...t })),
     currencies: project.currencies.map((c) => ({ id: c.id, name: c.name })),
     items: project.items.map((i) => ({ id: i.id, name: i.name, rarity: i.rarity, price: i.price ?? 0 })),
     lootTables: project.lootTables.map((l) => ({ id: l.id, name: l.name, ownership: l.ownership, entries: l.entries.map((e) => ({ kind: e.kind, refId: e.refId, chance: e.chance, min: e.min, max: e.max })) })),
-    buffs: project.buffs.map((b) => ({ ...b })),
+    buffs: project.buffs.map((b) => ({ ...b, stacking: b.stacking ?? 'refresh' })),
     agentRadius: pe.character.radius,
     agentHeight: pe.character.height,
     walkableArea: r3(walkableArea),

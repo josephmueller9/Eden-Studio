@@ -5,6 +5,7 @@ import {
   type EdenProject,
   type GameMap,
   type MapLayer,
+  type MatchConfig,
   type PlayerExperienceConfig,
   type SemanticCategory,
   type SymmetrySettings,
@@ -137,6 +138,24 @@ export function defaultPlayerExperience(): PlayerExperienceConfig {
   };
 }
 
+export function defaultMatch(): MatchConfig {
+  return {
+    teamSize: 1,
+    startingGold: 0,
+    killCreditWindow: 10,
+    heroKillGold: 0,
+    heroKillGoldPercent: 0,
+    awayFromBaseSpeedPercent: 0,
+    awayFromBaseArc: 178,
+    visionEnabled: false,
+    unitVisionRadius: 12,
+    xpPerLevel: 0,
+    maxLevel: 20,
+    respawnAtLevel1: 5,
+    respawnAtMaxLevel: 0,
+  };
+}
+
 export function defaultVisualProfile(name = 'Default look'): VisualProfile {
   return {
     id: createId('vis'),
@@ -190,6 +209,7 @@ export function createProject(name: string, now = new Date()): EdenProject {
     answers: {},
     systems: {},
     playerExperience: defaultPlayerExperience(),
+    match: defaultMatch(),
     modes: [],
     maps: [],
     categories: defaultCategories(),

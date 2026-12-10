@@ -280,3 +280,116 @@ class MinHeap {
     [this.prio[a], this.prio[b]] = [this.prio[b], this.prio[a]];
   }
 }
+
+/**
+ * Line-of-sight grid for fog of war. A cell is clear (0), a wall (-1, from wall meshes) or part of a
+ * sight-blocking zone such as brush (zone number + 1). A wall cell always blocks sight; a brush cell blocks
+ * it unless the viewer stands in that same brush. Cells are filled by testing each cell center against the
+ * triangles of the meshes and zones, in manifest order. The C# port (Runtime/Core/Navigation.cs) does the
+ * same.
+ */
+export class SightGrid {
+  readonly cols: number;
+  readonly rows: number;
+  readonly cells: Int16Array;
+
+  constructor(
+    readonly width: number,
+    readonly height: number,
+    readonly cell: number,
+  ) {
+    this.cols = Math.max(1, Math.ceil(width / cell));
+    this.rows = Math.max(1, Math.ceil(height / cell));
+    this.cells = new Int16Array(this.cols * this.rows);
+  }
+
+  static fromManifest(manifest: BuildManifest, cell = 0.5): SightGrid {
+    const g = new SightGrid(manifest.mapWidth, manifest.mapHeight, cell);
+    manifest.zones.forEach((z, zi) => {
+      if (z.zoneType !== 'grove') return;
+      const p = z.props.find((x) => x.key === 'blocksSight');
+      if (p && p.type === 'bool' && !p.bool) return;
+      g.fillTriangles(z.vertices, z.triangles, manifest.mapHeight, zi + 1);
+    });
+    for (const m of manifest.meshes) if (m.kind === 'wall') g.fillTriangles(m.vertices, m.triangles, manifest.mapHeight, -1);
+    return g;
+  }
+
+  private fillTriangles(vertices: number[], triangles: number[], mapHeight: number, value: number): void {
+    for (let i = 0; i + 2 < triangles.length; i += 3) {
+      const a = fromEngine({ x: vertices[triangles[i] * 3], z: vertices[triangles[i] * 3 + 2] }, mapHeight);
+      const b = fromEngine({ x: vertices[triangles[i + 1] * 3], z: vertices[triangles[i + 1] * 3 + 2] }, mapHeight);
+      const c = fromEngine({ x: vertices[triangles[i + 2] * 3], z: vertices[triangles[i + 2] * 3 + 2] }, mapHeight);
+      const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+      if (Math.abs(area) < 1e-9) continue; // wall sides seen from above
+      const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x) / this.cell));
+      const x1 = Math.min(this.cols - 1, Math.floor(Math.max(a.x, b.x, c.x) / this.cell));
+      const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y) / this.cell));
+      const y1 = Math.min(this.rows - 1, Math.floor(Math.max(a.y, b.y, c.y) / this.cell));
+      for (let cy = y0; cy <= y1; cy++) {
+        for (let cx = x0; cx <= x1; cx++) {
+          const px = (cx + 0.5) * this.cell;
+          const py = (cy + 0.5) * this.cell;
+          const d1 = (px - b.x) * (a.y - b.y) - (a.x - b.x) * (py - b.y);
+          const d2 = (px - c.x) * (b.y - c.y) - (b.x - c.x) * (py - c.y);
+          const d3 = (px - a.x) * (c.y - a.y) - (c.x - a.x) * (py - a.y);
+          const neg = d1 < 0 || d2 < 0 || d3 < 0;
+          const pos = d1 > 0 || d2 > 0 || d3 > 0;
+          if (neg && pos) continue;
+          const k = cy * this.cols + cx;
+          if (value === -1 || this.cells[k] === 0) this.cells[k] = value;
+        }
+      }
+    }
+  }
+
+  valueAt(p: Vec2): number {
+    const cx = Math.floor(p.x / this.cell);
+    const cy = Math.floor(p.y / this.cell);
+    if (cx < 0 || cy < 0 || cx >= this.cols || cy >= this.rows) return -1;
+    return this.cells[cy * this.cols + cx];
+  }
+
+  /** Brush zone number + 1 the point stands in, or 0. */
+  brushAt(p: Vec2): number {
+    const v = this.valueAt(p);
+    return v > 0 ? v : 0;
+  }
+
+  private blocks(cx: number, cy: number, viewerBrush: number): boolean {
+    if (cx < 0 || cy < 0 || cx >= this.cols || cy >= this.rows) return true;
+    const v = this.cells[cy * this.cols + cx];
+    return v === -1 || (v > 0 && v !== viewerBrush);
+  }
+
+  /** True when nothing blocks sight from a to b (the viewer's own cell never blocks). */
+  clear(a: Vec2, b: Vec2): boolean {
+    const cell = this.cell;
+    const viewerBrush = this.brushAt(a);
+    let cx = Math.floor(a.x / cell);
+    let cy = Math.floor(a.y / cell);
+    const ex = Math.floor(b.x / cell);
+    const ey = Math.floor(b.y / cell);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+    const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+    const tDeltaX = stepX !== 0 ? cell / Math.abs(dx) : Infinity;
+    const tDeltaY = stepY !== 0 ? cell / Math.abs(dy) : Infinity;
+    let tMaxX = stepX > 0 ? ((cx + 1) * cell - a.x) / dx : stepX < 0 ? (cx * cell - a.x) / dx : Infinity;
+    let tMaxY = stepY > 0 ? ((cy + 1) * cell - a.y) / dy : stepY < 0 ? (cy * cell - a.y) / dy : Infinity;
+    for (let guard = 0; guard < 100000; guard++) {
+      if (cx === ex && cy === ey) return true;
+      if (Math.min(tMaxX, tMaxY) >= 1) return true;
+      if (tMaxX < tMaxY) {
+        cx += stepX;
+        tMaxX += tDeltaX;
+      } else {
+        cy += stepY;
+        tMaxY += tDeltaY;
+      }
+      if (this.blocks(cx, cy, viewerBrush)) return false;
+    }
+    return true;
+  }
+}

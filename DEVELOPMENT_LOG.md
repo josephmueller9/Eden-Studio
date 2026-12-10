@@ -402,6 +402,33 @@ The developer opened the hosted copy on an iPhone and reported two problems:
   on an iPhone; the first two problems found (header under the status bar, step 3 of the import) are
   fixed above. Not yet finished.
 
+## MOBA toolkit from the developer's Heroes of Eden rules (2026-12-10)
+
+The developer gave the Heroes of Eden / League of Cronous rules in chat (the Obsidian vault is on a
+PC that cannot be reached). Each rule is built as a general, configurable piece, not Heroes-only code:
+
+- **Project schema v2**: a `match` section (team size with bots, starting gold, hero bounty
+  `heroKillGold + heroKillGoldPercent`% of unspent gold, kill-credit window, away-from-base speed bonus
+  and arc, fog of war and vision radius, hero levels with respawn time scaling from level 1 to max).
+  v1 projects migrate with the old behaviour (everything off).
+- **Gold drops** (minions, monsters, bosses): `rewardDelivery: drop`, owner = killer's team or the
+  opposite team, lock time, lifetime, pick-up range, share % to the nearest ally, gold for helpers.
+- **Boss arenas**: stationary, damage per second and slow inside the arena, stops fighting when no hero is
+  inside, gradual regeneration (% per second).
+- **Team buffs**: `buff.apply` target `killer-team`; duration 0 = until the match ends; stacking
+  `refresh` or `add`; new stat `shopPrice` (shop discounts). Percent buffs now add up (two −10% = −20%).
+- **Capture points** (lanterns) run in the simulation: N hits to claim, every attack is one hit,
+  vision radius for the owner, reclaimable.
+- **Fog of war**: walls and brush zones (`blocksSight`) block line of sight; units outside vision
+  cannot be targeted.
+- **Bots** fill the other hero slots: they walk their team's lanes, fight what they see and pick up gold.
+
+Both simulations (TypeScript and the C# port) were changed and the parity check gained a 120 s
+bot-only team match (`team-game-autoplay`, 228 events) that matches exactly. The Unity smoke test now
+waits for monsters with a delayed first spawn and walks into vision before attacking.
+Still to do: drawing drops / fog / lanterns in the playtest and in Unity, the Match settings form,
+and the Heroes of Eden project built from the keyed map.
+
 ## Constitution conflicts
 
 None so far. Two places where technical reality shaped the choice closest to the rule:

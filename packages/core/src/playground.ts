@@ -12,18 +12,23 @@
 import type { EdenProject, PlayerExperienceConfig, VisualProfile } from './schema.js';
 import { createProject, defaultVisualProfile } from './defaults.js';
 import { enableSystem } from './questions.js';
-import { createPath, paintArea, placeEntity } from './edit.js';
+import { createPath, createZone, paintArea, placeEntity } from './edit.js';
 import { ellipsePolygon, rectPolygon } from './geometry.js';
 import { createRule } from './rules.js';
 import { hashString, withDeterministicIds } from './ids.js';
 
-export type ArenaId = 'art-playground' | 'navigation' | 'monsters' | 'minions';
+export type ArenaId = 'art-playground' | 'navigation' | 'monsters' | 'minions' | 'team-game';
 
 export const ARENAS: { id: ArenaId; name: string; description: string }[] = [
   { id: 'art-playground', name: 'Art direction playground', description: 'Character, monster, trees, water, structures and a turret under your lighting and shading.' },
   { id: 'navigation', name: 'Navigation and collision', description: 'Walls, a narrow gap, water and blocking structures to test movement and pathfinding.' },
   { id: 'monsters', name: 'Monster camp', description: 'A monster camp to test aggro, leash, reset, death, rewards and respawn.' },
   { id: 'minions', name: 'Lane and minions', description: 'Two minion spawners on one lane with turrets to test waves, path following and combat.' },
+  {
+    id: 'team-game',
+    name: 'Team game',
+    description: '3 heroes per team (you and bots), fog of war, brush, lanterns, dropped gold, a boss arena with helper gold, a boss that gives a team shop discount, and kill credit.',
+  },
 ];
 
 function baseArena(name: string, size: number, pe?: PlayerExperienceConfig, visual?: VisualProfile): EdenProject {
@@ -122,6 +127,58 @@ function arena(id: ArenaId, opts: { player?: PlayerExperienceConfig; visual?: Vi
       placeEntity(p, m, 'turret', { x: 58, y: 44 }, { team: 'red' });
       placeEntity(p, m, 'structure', { x: 3, y: 46 }, { team: 'blue' }).overrides = { destructible: true };
       placeEntity(p, m, 'structure', { x: 77, y: 34 }, { team: 'red' }).overrides = { destructible: true };
+      return p;
+    }
+    case 'team-game': {
+      const p = baseArena('Team game test', 60, opts.player, opts.visual);
+      const m = p.maps[0];
+      p.match = {
+        ...p.match, teamSize: 3, startingGold: 500, heroKillGold: 200, heroKillGoldPercent: 15, awayFromBaseSpeedPercent: 2, visionEnabled: true,
+        unitVisionRadius: 12, xpPerLevel: 100, maxLevel: 20, respawnAtLevel1: 5, respawnAtMaxLevel: 50,
+      };
+      const wall = { kind: 'category', categoryId: 'cat_wall' } as const;
+      paintArea(p, m, [rectPolygon(24, 10, 3, 12)], wall, { paintOver: true });
+      paintArea(p, m, [rectPolygon(33, 38, 3, 12)], wall, { paintOver: true });
+      createZone(p, m, [rectPolygon(10, 20, 8, 6)], 'grove', { name: 'Brush west' });
+      createZone(p, m, [rectPolygon(42, 34, 8, 6)], 'grove', { name: 'Brush east' });
+      placeEntity(p, m, 'player-spawn', { x: 5, y: 55 }, { team: 'blue' });
+      placeEntity(p, m, 'player-spawn', { x: 55, y: 5 }, { team: 'red' });
+      const blueLane = createPath(m, [{ x: 8, y: 52 }, { x: 30, y: 30 }, { x: 52, y: 8 }], { team: 'blue', kind: 'lane', name: 'Mid (blue)' });
+      const redLane = createPath(m, [{ x: 52, y: 8 }, { x: 30, y: 30 }, { x: 8, y: 52 }], { team: 'red', kind: 'lane', name: 'Mid (red)' });
+      const minion = { firstWaveTime: 3, waveInterval: 30, minionsPerWave: 3, goldReward: 30, rewardDelivery: 'drop', dropLockTime: 20 };
+      placeEntity(p, m, 'minion-spawner', { x: 9, y: 51 }, { team: 'blue' }).overrides = { ...minion, pathId: blueLane.id, dropShareFraction: 50 };
+      placeEntity(p, m, 'minion-spawner', { x: 51, y: 9 }, { team: 'red' }).overrides = { ...minion, pathId: redLane.id, dropShareFraction: 50 };
+      placeEntity(p, m, 'turret', { x: 14, y: 46 }, { team: 'blue' });
+      placeEntity(p, m, 'turret', { x: 46, y: 14 }, { team: 'red' });
+      placeEntity(p, m, 'structure', { x: 3, y: 57 }, { team: 'blue' }).overrides = { destructible: true };
+      placeEntity(p, m, 'structure', { x: 57, y: 3 }, { team: 'red' }).overrides = { destructible: true };
+      placeEntity(p, m, 'monster', { x: 20, y: 34 }).overrides = { goldReward: 40, rewardDelivery: 'drop', initialSpawnTime: 2, respawnTime: 60 };
+      const magister = placeEntity(p, m, 'boss', { x: 44, y: 46 });
+      magister.name = 'Magister';
+      magister.overrides = {
+        maxHp: 900, damage: 30, aggression: 'defensive', stationary: true, arenaRadius: 6, arenaDamagePerSecond: 20, arenaSlowPercent: 15,
+        regenPercentPerSecond: 20, initialSpawnTime: 5, respawnTime: 90, goldReward: 100, rewardDelivery: 'drop', assistGold: 50,
+      };
+      const tusk = placeEntity(p, m, 'boss', { x: 16, y: 14 });
+      tusk.name = 'Old Tusk';
+      tusk.overrides = { maxHp: 900, damage: 30, aggression: 'defensive', stationary: true, arenaRadius: 6, initialSpawnTime: 5, respawnTime: 270, goldReward: 0 };
+      for (const [x, y] of [[22, 26], [38, 34]]) placeEntity(p, m, 'capture-point', { x, y }).overrides = { hitsToClaim: 5, visionRadius: 10 };
+      const shop = placeEntity(p, m, 'vendor', { x: 7, y: 57 }, { team: 'blue' });
+      const potion = { id: 'itm_team_potion', name: 'Potion', rarity: 'common' as const, stats: {}, price: 100 };
+      p.items.push(potion);
+      shop.overrides = { inventory: [potion.id] };
+      const discount = { id: 'buf_tusk', name: 'Old Tusk discount', stat: 'shopPrice' as const, amount: -0.1, mode: 'percent' as const, duration: 0, kind: 'buff' as const, stacking: 'add' as const };
+      p.buffs.push(discount);
+      p.rules.push(createRule({ level: 'entity', entityId: tusk.id }, {
+        name: 'Old Tusk: shop discount for the team',
+        trigger: { type: 'entity.died', params: { subjectType: 'boss' } },
+        actions: [{ type: 'buff.apply', params: { buffId: discount.id, target: 'killer-team' } }],
+      }));
+      p.rules.push(createRule({ level: 'project' }, {
+        name: 'Victory',
+        trigger: { type: 'entity.died', params: { subjectType: 'structure' } },
+        actions: [{ type: 'match.end', params: { winner: 'other-team' } }],
+      }));
       return p;
     }
   }

@@ -61,7 +61,7 @@ for (const sc of list) {
   if (problems.length) failures.push(`${sc.name}: manifest is not JsonUtility-compatible: ${problems.slice(0, 5).join('; ')}`);
   const expected = runReference(core, manifest, sc);
   fs.writeFileSync(path.join(scenarioDir, `${sc.name}.manifest.json`), JSON.stringify(manifest));
-  fs.writeFileSync(path.join(scenarioDir, `${sc.name}.scenario.json`), JSON.stringify({ name: sc.name, seed: sc.seed, ops: sc.ops, checks: sc.checks ?? {} }));
+  fs.writeFileSync(path.join(scenarioDir, `${sc.name}.scenario.json`), JSON.stringify({ name: sc.name, seed: sc.seed, autoplay: !!sc.autoplay, ops: sc.ops, checks: sc.checks ?? {} }));
   fs.writeFileSync(path.join(scenarioDir, `${sc.name}.expected.json`), JSON.stringify(expected));
   console.log(`${sc.name}: ${manifest.entities.length} entities, ${manifest.rules.length} rules, ${expected.log.length} reference events`);
 }
