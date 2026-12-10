@@ -6,5 +6,6 @@ playwright-report/
 *.tsbuildinfo
 .eden-data/
 tools/.unity-check/
+tools/.unity-verify/
 .DS_Store
 apps/studio/test-results/

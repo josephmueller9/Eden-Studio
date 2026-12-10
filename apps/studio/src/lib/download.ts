@@ -15,9 +15,7 @@ export function downloadText(text: string, fileName: string, mime = 'application
   downloadBlob(new Blob([text], { type: mime }), fileName);
 }
 
-export function safeFileName(name: string): string {
-  return name.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'project';
-}
+export { safeFileName } from '@eden/core';
 
 export function readFileBytes(file: Blob): Promise<ArrayBuffer> {
   return file.arrayBuffer();

@@ -11,6 +11,7 @@ npm run typecheck          # TypeScript: core, sync server, studio
 npm test                   # unit and integration tests (Vitest)
 npm run test:e2e           # builds everything, then runs the browser tests (Playwright, Chromium)
 npm run unity:check        # Unity bridge: C# simulation parity + compile against Unity assemblies
+npm run unity:verify       # on a computer with Unity: the whole Unity side, inside Unity (see below)
 ```
 
 `npm run unity:check` needs the .NET SDK 8 (`dotnet`) and network access to `api.nuget.org` the first
@@ -39,6 +40,8 @@ machine).
 | `packages/core/test/sim.test.ts` | movement around walls, unreachable targets, monsters (aggro, leash, reset, respawn), minions, turrets, rules, loot, buffs |
 | `packages/core/test/playground.test.ts` | isolated test arenas are deterministic and playable |
 | `packages/core/test/example.test.ts` | the example project imports, validates, builds without warnings, and plays (nobody inside walls, minions march, rules fire) |
+| `packages/core/test/unityProject.test.ts` | the Unity project layout shared by the studio's zip and `unity:verify`: file names like the bridge's `EdenUnity`, the whole bridge package with `.meta` files (no hidden, `~`, `bin`, `obj`), manifests, auto-generation list, package manifest, editor version |
+| `tools/test/unity-verify.test.ts` | the `unity:verify` driver with a stand-in for the Unity executable (not Unity itself): options, Unity Hub discovery and version preference, arguments for `-runTests` and `-executeMethod`, NUnit result parsing, log diagnosis (license, compile errors), exit codes 0/1/3 and the summary |
 | `packages/core/test/docs.test.ts` | `PRODUCT_CONSTITUTION.md` equals Part I of `MASTER_SPEC.md`; required documents exist |
 | `packages/sync-server/test/server.test.ts` | token auth, revisions and 409 on stale writes, invalid documents, concurrent writers (exactly one wins), assets, manifests, Unity command relay and status, static serving with path-traversal protection, CORS |
 
@@ -95,19 +98,63 @@ maps in `examples/maps`, and nothing here claims validation against the real map
 | 12 | Save, close and reopen without loss | Verified | `mapEditing` step 8, `offline`, `visual`, portable round trip in `foundation.test` |
 | 13 | Edit while Unity is disconnected | Verified | `unity.spec` (live test edits while Unity is away), `offline` |
 | 14 | Reconnect and synchronize safely | Verified (studio and server); Unity side verified with a protocol stand-in | `sync.spec`, `server.test`, `unity.spec` |
-| 15 | Generate a functional Unity scene | Verified without Unity | `unity.spec` (export), compile check, EditMode tests written (`RegenerationIsIdempotent`, …) but not run |
-| 16 | Walk with a controllable character | Verified without Unity | C# simulation parity (6435 checks), browser playtest in `journey`/`example.spec`; Unity input not run |
-| 17 | Wall collision and navigation | Verified without Unity | parity footprint checks, `sim.test`, `journey`; NavMesh tests written (`NavMeshPathGoesThroughTheGapNotTheWall`, …) but not run |
-| 18 | Monster and minion behavior | Verified without Unity | parity scenarios, `sim.test`, `journey`, `example.spec`; `MinionsAndMonstersBehaveOnUnityNavMesh` not run |
-| 19 | Change visual settings in a test environment | Verified in the studio; Unity HUD panel not run | `visual.spec` (art playground); Unity: V panel in play mode |
-| 20 | Modify and regenerate without duplicates | Verified without Unity | stable ids across regenerations in `unity.spec`; `RegenerationIsIdempotent` and `RegenerationPreservesManualWork` written but not run |
-| 21 | Open the generated Unity project independently | Verified without Unity | zip contents in `unity.spec`; opening in Unity not run |
+| 15 | Generate a functional Unity scene | Verified without Unity | `unity.spec` (export), compile check, EditMode tests written (`RegenerationIsIdempotent`, …) but not run; `unity:verify` checks it in Unity (written, not yet run) |
+| 16 | Walk with a controllable character | Verified without Unity | C# simulation parity (6435 checks), browser playtest in `journey`/`example.spec`; Unity input not run; `unity:verify` checks it in Unity (written, not yet run) |
+| 17 | Wall collision and navigation | Verified without Unity | parity footprint checks, `sim.test`, `journey`; NavMesh tests written (`NavMeshPathGoesThroughTheGapNotTheWall`, …) but not run; `unity:verify` checks it in Unity (written, not yet run) |
+| 18 | Monster and minion behavior | Verified without Unity | parity scenarios, `sim.test`, `journey`, `example.spec`; `MinionsAndMonstersBehaveOnUnityNavMesh` not run; `unity:verify` checks it in Unity (written, not yet run) |
+| 19 | Change visual settings in a test environment | Verified in the studio; Unity HUD panel not run | `visual.spec` (art playground); Unity: V panel in play mode; `unity:verify` checks it in Unity (written, not yet run) |
+| 20 | Modify and regenerate without duplicates | Verified without Unity | stable ids across regenerations in `unity.spec`; `RegenerationIsIdempotent` and `RegenerationPreservesManualWork` written but not run; `unity:verify` checks it in Unity (written, not yet run) |
+| 21 | Open the generated Unity project independently | Verified without Unity | zip contents in `unity.spec`; opening in Unity not run; `unity:verify` checks it in Unity (written, not yet run) |
 
 ## Verification that needs a Unity editor
 
 **Blocker:** this development environment cannot run the Unity editor (no Unity installation, no
-display, and Unity's download servers are not reachable from here). Everything that does not need the
-editor is verified above. To finish verification on a machine with Unity:
+display, and Unity's download servers are not reachable from here). The developer's computer could not
+be attached to the cloud development session either: its shared folders are not offered to cloud
+sessions. Everything that does not need the editor is verified above.
+
+### Quick path: one command (covers B–E and G)
+
+On a computer with Unity 2022.3 LTS (or Unity 6) installed through Unity Hub and a license activated
+(sign in to Unity Hub; Personal is free), Node 22 and this repository:
+
+```bash
+npm install
+npm run unity:verify                       # finds Unity in Unity Hub's install folders
+npm run unity:verify -- --unity "<path>"   # or name the editor (Unity.app on macOS, Unity.exe on Windows)
+npm run unity:verify -- --build            # also build a standalone player
+```
+
+It writes `tools/.unity-verify/moba-example-Unity` from `examples/projects/moba-example.eden.json`
+(`--project <file.eden.json>` for your own project; the files are identical to the studio's zip), then
+runs Unity twice in batch mode:
+
+1. **EditMode tests** (`-runTests`): the 6 tests listed in C. Results: `tools/.unity-verify/editmode-results.xml`.
+2. **`EdenStudio.Editor.EdenVerify.Run`** (`-executeMethod`; also the menu item **Eden Studio › Verify
+   Project**), per scene in `eden-autogenerate.json`:
+   - generates the scene; checks one map root, unique stable ids, every entity generated exactly once,
+     every mesh present and every collider mesh with a collider, the Eden Game with the right manifest,
+     camera rig, HUD, sun light, and every material with a working shader;
+   - regenerates and requires 0 created, 0 updated, 0 removed and the same object count; reopens the
+     saved scene; checks it is in the build settings;
+   - builds the Unity NavMesh from the map and runs the gameplay simulation on it for 60 s: the character
+     walks to a reachable point away from enemy turrets, no unit is ever inside a wall or water, minions
+     spawn and walk their lanes, and a monster attacked by the character takes damage;
+   - with `--build`, builds a standalone player of all scenes;
+   - enters **play mode** in the first scene (at 4× speed): the game starts on the Unity NavMesh, a click
+     command walks the character, the HUD's collision check counts positions with 0 inside walls, every
+     living unit has a visible object, the camera follows the character, and changing the sun intensity
+     and shadows applies live.
+
+It prints a table and writes `tools/.unity-verify/unity-verify-summary.md` (plus `verify.json`,
+`editmode.log`, `verify.log`). Exit code 0 only when every test and check passed; 1 when something
+failed; 3 when Unity was not found (the project is still written). Common log problems (no license,
+compile errors, packages not resolved) are explained in the summary.
+
+Please paste the summary into `DEVELOPMENT_LOG.md` and update the acceptance table above. Steps D (looking
+at the game yourself) and F (live connection) still need a person.
+
+### Step by step
 
 ### A. Prepare
 

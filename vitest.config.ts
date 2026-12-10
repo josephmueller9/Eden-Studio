@@ -8,7 +8,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['packages/*/test/**/*.test.ts', 'apps/studio/src/**/*.test.ts'],
+    include: ['packages/*/test/**/*.test.ts', 'apps/studio/src/**/*.test.ts', 'tools/test/**/*.test.ts'],
     environment: 'node',
     testTimeout: 30000,
   },

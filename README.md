@@ -66,6 +66,10 @@ Two ways, both described on the studio's **Unity** page:
 To add the bridge to an existing Unity project, copy `unity/com.edenstudio.bridge` into its `Packages`
 folder. Package documentation: `unity/com.edenstudio.bridge/README.md`.
 
+To check the whole Unity side on a computer with Unity installed, run `npm run unity:verify`: it writes
+the example as a Unity project, runs the bridge's tests in Unity, generates and regenerates the scenes,
+runs the game on the Unity NavMesh and in play mode, and prints a pass/fail summary (`TESTING.md`).
+
 ## What you can do today
 
 1. **Define the game**: adaptive guided questions (genre, players, teams, perspective, platforms,
@@ -122,7 +126,8 @@ Commands: `npm run typecheck`, `npm test`, `npm run test:e2e`, `npm run unity:ch
 
 - **Unity not yet run.** The bridge compiles against Unity's reference assemblies, its simulation
   matches the studio's exactly, and its EditMode tests are written, but generation, NavMesh baking,
-  shaders, play mode and the live connection have not run inside a Unity editor. Steps: `TESTING.md`.
+  shaders, play mode and the live connection have not run inside a Unity editor. On a computer with
+  Unity: `npm run unity:verify` (details in `TESTING.md`).
 - **Real map not yet tested.** Acceptance uses representative test maps; the Heroes of Eden map has
   not been supplied.
 - **Not executable yet** (kept as data and shown as unavailable): the `boss.phase` and

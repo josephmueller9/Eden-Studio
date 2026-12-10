@@ -78,13 +78,44 @@ servers are not reachable. The referenced notes repository (`LoC-obsidian`) was 
 - Added a browser test for correcting ambiguous regions on the hand-drawn map; fixed the parity
   scenario's random rule ids so committed Unity test data no longer changes on every run.
 
+### Unity verification in one command (2026-12-10)
+
+- **Decision: one shared Unity project layout.** `packages/core/src/unityProject.ts` (`unityProjectFiles`)
+  defines the exported Unity project once. The studio's "Download Unity project" zips it, and
+  `npm run unity:verify` writes it to disk, so what gets verified is exactly what developers download.
+  `safeFileName`/`mapFileName` moved there too; an empty map name now falls back to the map id exactly
+  like the bridge's `EdenUnity.MapFileBase` (before, the studio produced `project-<id>`).
+- **`EdenStudio.Editor.EdenVerify`** (new, `Editor/EdenVerify.cs`, menu **Eden Studio › Verify Project**):
+  generates, checks structure (root, unique stable ids, each entity once, meshes and colliders, game
+  controller and manifest, camera, HUD, light, shaders), regenerates (0 created/updated/removed, same
+  object count), reopens the saved scene, builds the Unity NavMesh and runs the simulation on it (walk,
+  no unit inside walls, minions, monster fight), optionally builds a player, then drives real play mode
+  (click command, HUD collision check, unit views, camera, live visual change). Play mode reloads
+  scripts, so the run keeps its state in `SessionState` and `Library/EdenStudio/verify-state.json`
+  and resumes after the reload. Batch mode exits with 0/1/2.
+- **`tools/unity-verify.mjs`** (`npm run unity:verify`): writes the project, finds Unity through Unity
+  Hub's folders (2022.3 LTS preferred, then Unity 6; `--unity` or `UNITY_PATH` to choose), runs the
+  EditMode tests and `EdenVerify.Run`, explains license/compile/package problems found in the logs, and
+  writes `tools/.unity-verify/unity-verify-summary.md`.
+- **Bug found by its tests:** a dangling `else` meant Unity Hub's default Linux folder was never searched;
+  fixed with braces.
+- **What this does not prove yet:** the C# compiles against Unity reference assemblies and the driver is
+  tested with a stand-in executable, but neither `EdenVerify` nor the EditMode tests have run inside
+  Unity. The developer's computer showed up in Remote Control, but its folders ("Obsidian Vault",
+  "Eden Studio" on the Desktop) are not offered to cloud sessions, so the run could not be started from
+  here. Next step: run `npm run unity:verify` on that computer (for example in a `claude remote-control`
+  session started in the cloned repository) and record the summary below.
+
 ## Blockers
 
 - **Unity editor not available.** Not installable or runnable in this environment. Mitigation: the
   package compiles against Unity reference assemblies with 0 warnings, its simulation is verified
   identical to the studio's (6435 checks), its EditMode tests are written and compiled, and the export
   and live protocol are tested from the studio side with a stand-in client. Remaining: run
-  `TESTING.md` › "Verification that needs a Unity editor" (A–G) and record the results here.
+  `npm run unity:verify` on a computer with Unity (`TESTING.md` › "Quick path"), then steps D and F by
+  hand, and record the results here. Attaching the developer's computer to the cloud session failed:
+  its Remote Control folders are not offered to cloud sessions (app version or the setting that lets
+  cloud sessions run commands).
 - **Heroes of Eden map not supplied.** Acceptance uses `examples/maps/moba-clean.png` and
   `moba-handdrawn.png`. No claim of validation against the real map is made.
 - **No physical phone.** The phone layout is tested in an emulated Pixel 7 (touch events, viewport).
@@ -102,7 +133,8 @@ None so far. Two places where technical reality shaped the choice closest to the
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` | clean |
-| `npm test` | 12 files, 79 tests passed |
+| `npm test` | 14 files, 89 tests passed |
 | `npm run test:e2e` | 10 passed (9 desktop at 1440×900, 1 phone as Pixel 7) |
 | `npm run unity:check` | 6435 parity checks, 0 failures; Runtime, Editor and EditMode tests compile with 0 warnings, 0 errors; component/file names and `.meta` files OK |
-| Unity editor (EditMode tests, play mode) | not run: Unity unavailable here |
+| `npm run unity:verify` (here, no Unity) | writes the Unity project (79 bridge files, 1 map), reports Unity not found; driver tests pass with a stand-in executable |
+| Unity editor (EditMode tests, `EdenVerify`, play mode) | not run: Unity unavailable here |

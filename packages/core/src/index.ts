@@ -13,6 +13,7 @@ export * from './history.js';
 export * from './serialize.js';
 export * from './merge.js';
 export * from './build.js';
+export * from './unityProject.js';
 export * from './import/color.js';
 export * from './import/analyze.js';
 export * from './import/trace.js';

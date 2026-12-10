@@ -19,6 +19,7 @@
     "test:e2e": "npm run build && playwright test -c apps/studio/playwright.config.ts",
     "unity:meta": "node tools/generate-unity-meta.mjs",
     "unity:check": "node tools/unity-compile-check.mjs",
+    "unity:verify": "node tools/unity-verify.mjs",
     "maps:generate": "node tools/generate-test-maps.mjs"
   },
   "devDependencies": {

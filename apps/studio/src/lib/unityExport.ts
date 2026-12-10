@@ -1,57 +1,17 @@
 /**
- * Export a complete, self-contained Unity project (zip) that opens without Eden Studio:
- *
- *   <Name>-Unity/
- *     Assets/EdenStudio/Data/<map>.eden-build.json   build manifest per map (TextAsset)
- *     Assets/EdenStudio/Data/<name>.eden.json        the project document (portable source data)
- *     Assets/EdenStudio/Data/eden-autogenerate.json  tells the bridge which scenes to generate
- *     Packages/manifest.json                         built-in modules + Unity's test framework
- *     Packages/com.edenstudio.bridge/...             the Eden Unity bridge, embedded
- *     ProjectSettings/ProjectVersion.txt
- *     README.txt
- *
- * On first open, the bridge's editor script generates one scene per map (idempotently), so the
- * project is playable straight away. The bridge package files are bundled into the studio at
- * build time from `unity/com.edenstudio.bridge` in the repository.
+ * Export a complete, self-contained Unity project (zip) that opens without Eden Studio. The layout is
+ * defined once in `@eden/core` (`unityProjectFiles`), so `npm run unity:verify` writes exactly the same
+ * project to disk. The bridge package files are bundled into the studio at build time from
+ * `unity/com.edenstudio.bridge` in the repository.
  */
 import { zipSync, strToU8 } from 'fflate';
-import { buildManifest, type BuildManifest, type EdenProject } from '@eden/core';
-import { safeFileName } from './download';
+import { unityProjectFiles, type BuildManifest, type EdenProject } from '@eden/core';
 import { buildPortableFile } from './projectFiles';
 
+export { UNITY_EDITOR_VERSION, mapFileName } from '@eden/core';
+
+const PACKAGE_DIR = 'unity/com.edenstudio.bridge/';
 const packageFiles = import.meta.glob('../../../../unity/com.edenstudio.bridge/**/*', { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>;
-
-export const UNITY_EDITOR_VERSION = '2022.3.62f1';
-
-/**
- * Unity built-in modules the bridge needs (they ship with the editor), plus Unity's test framework so
- * the bridge's EditMode tests show up in the Test Runner ("testables").
- */
-const PACKAGE_MANIFEST = {
-  dependencies: {
-    'com.unity.test-framework': '1.1.33',
-    'com.unity.modules.ai': '1.0.0',
-    'com.unity.modules.physics': '1.0.0',
-    'com.unity.modules.imgui': '1.0.0',
-    'com.unity.modules.jsonserialize': '1.0.0',
-    'com.unity.modules.unitywebrequest': '1.0.0',
-    'com.unity.modules.ui': '1.0.0',
-    'com.unity.modules.uielements': '1.0.0',
-    'com.unity.modules.animation': '1.0.0',
-    'com.unity.modules.audio': '1.0.0',
-    'com.unity.modules.particlesystem': '1.0.0',
-  },
-  testables: ['com.edenstudio.bridge'],
-};
-
-export function bridgePackageFileCount(): number {
-  return Object.keys(packageFiles).length;
-}
-
-export function mapFileName(project: EdenProject, mapId: string): string {
-  const m = project.maps.find((x) => x.id === mapId);
-  return `${safeFileName(m?.name ?? mapId)}-${mapId.slice(-6)}`;
-}
 
 export interface UnityExportResult {
   zip: Uint8Array;
@@ -61,52 +21,15 @@ export interface UnityExportResult {
 }
 
 export async function exportUnityProject(project: EdenProject): Promise<UnityExportResult> {
-  const root = `${safeFileName(project.name)}-Unity`;
-  const files: Record<string, Uint8Array> = {};
-  const put = (path: string, text: string) => (files[`${root}/${path}`] = strToU8(text));
-
-  let count = 0;
+  const pkg: Record<string, string> = {};
   for (const [path, load] of Object.entries(packageFiles)) {
-    const rel = path.split('unity/com.edenstudio.bridge/')[1];
-    if (!rel || rel.startsWith('Tests~') || rel.includes('/bin/') || rel.includes('/obj/')) continue;
-    put(`Packages/com.edenstudio.bridge/${rel}`, await load());
-    count++;
+    const rel = path.split(PACKAGE_DIR)[1];
+    if (rel) pkg[rel] = await load();
   }
-  if (count === 0) throw new Error('This build of Eden Studio does not include the Unity bridge package.');
-
-  const manifests: BuildManifest[] = [];
-  const scenes: { manifest: string; scene: string; mapName: string; contentHash: string }[] = [];
-  for (const m of project.maps) {
-    const manifest = buildManifest(project, m.id);
-    manifests.push(manifest);
-    const base = mapFileName(project, m.id);
-    put(`Assets/EdenStudio/Data/${base}.eden-build.json`, JSON.stringify(manifest, null, 1));
-    scenes.push({ manifest: `Assets/EdenStudio/Data/${base}.eden-build.json`, scene: `Assets/EdenStudio/Scenes/${base}.unity`, mapName: m.name, contentHash: manifest.contentHash });
-  }
-  put(`Assets/EdenStudio/Data/${safeFileName(project.name)}.eden.json`, await buildPortableFile(project));
-  put(
-    'Assets/EdenStudio/Data/eden-autogenerate.json',
-    JSON.stringify({ format: 'eden-autogenerate', version: 1, projectId: project.id, projectName: project.name, scenes }, null, 1),
-  );
-  put('Packages/manifest.json', JSON.stringify(PACKAGE_MANIFEST, null, 2));
-  put('ProjectSettings/ProjectVersion.txt', `m_EditorVersion: ${UNITY_EDITOR_VERSION}\n`);
-  put(
-    'README.txt',
-    [
-      `${project.name} — Unity project generated by Eden Studio`,
-      '',
-      '1. Open this folder with Unity Hub ("Add project from disk"). Unity 2022.3 LTS or Unity 6 with the',
-      '   Built-in Render Pipeline. If Unity Hub offers another installed version, accept it.',
-      '2. On first open, Eden Studio generates one scene per map under Assets/EdenStudio/Scenes.',
-      '   (Menu: Eden Studio > Generate Scenes From Data regenerates them at any time.)',
-      '3. Open a scene and press Play. Click (or right-click, as configured) on the ground to move.',
-      '',
-      'Regenerating updates generated objects in place, keyed by stable ids. Objects you add yourself are',
-      'never touched; generated objects you moved keep your position. See Packages/com.edenstudio.bridge/README.md.',
-      '',
-      `Project revision ${project.revision}. Maps: ${project.maps.map((m) => m.name).join(', ') || 'none'}.`,
-    ].join('\n'),
-  );
+  if (Object.keys(pkg).length === 0) throw new Error('This build of Eden Studio does not include the Unity bridge package.');
+  const out = unityProjectFiles({ project, portableJson: await buildPortableFile(project), packageFiles: pkg });
+  const files: Record<string, Uint8Array> = {};
+  for (const [path, text] of Object.entries(out.files)) files[`${out.root}/${path}`] = strToU8(text);
   const zip = zipSync(files, { level: 6 });
-  return { zip, fileName: `${root}.zip`, manifests, packageFiles: count };
+  return { zip, fileName: `${out.root}.zip`, manifests: out.manifests, packageFiles: out.packageFileCount };
 }
