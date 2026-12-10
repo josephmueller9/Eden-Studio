@@ -192,7 +192,9 @@ table.list th { font-weight: 600; color: var(--muted); font-size: 0.78rem; text-
   .bottomnav .ico { font-size: 1.15rem; }
   .page { padding: 12px; }
   .header .hide-mobile { display: none; }
-  .designer { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  /* the closed inspector sheet shows a 44px handle above the bottom navigation: keep the tool bar above it */
+  .designer { grid-template-columns: 1fr; grid-template-rows: 1fr auto; padding-bottom: 44px; }
+  .bottomnav { position: relative; z-index: 25; }
   .designer .toolbar { flex-direction: row; border-right: none; border-top: 1px solid var(--line); order: 2; overflow-x: auto; overflow-y: hidden; padding: 4px; }
   .designer .canvas-wrap { order: 1; }
   .sidepanel { position: fixed; left: 0; right: 0; bottom: var(--nav-h); max-height: 62vh; border-left: none; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.18); z-index: 20; transform: translateY(calc(100% - 44px)); transition: transform 0.2s; }

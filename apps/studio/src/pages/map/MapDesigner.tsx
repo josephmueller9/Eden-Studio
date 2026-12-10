@@ -145,6 +145,8 @@ function Designer({ project, map, initialImport }: { project: EdenProject; map: 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
+  // the first fit waits for the real canvas size (a phone screen is far smaller than the default)
+  const [measured, setMeasured] = useState(false);
   const [view, setView] = useState<Viewport | null>(null);
   const [tool, setToolState] = useState<Tool>('select');
   const [selection, setSelection] = useState<ElementRef[]>([]);
@@ -200,14 +202,15 @@ function Designer({ project, map, initialImport }: { project: EdenProject; map: 
     const ro = new ResizeObserver(() => {
       const r = el.getBoundingClientRect();
       setSize({ w: Math.max(50, Math.round(r.width)), h: Math.max(50, Math.round(r.height)) });
+      if (r.width > 50 && r.height > 50) setMeasured(true);
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, [mode]);
 
   useEffect(() => {
-    if (!view && size.w > 50) setView(fitView(map, size.w, size.h));
-  }, [size, view, map]);
+    if (!view && measured) setView(fitView(map, size.w, size.h));
+  }, [size, view, map, measured]);
 
   // exposed for automated end-to-end tests (map coordinates -> screen)
   useEffect(() => {

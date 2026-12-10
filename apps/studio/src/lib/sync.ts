@@ -44,7 +44,21 @@ export interface UnityCommandResult {
   ok: boolean;
   message: string;
   at?: string;
-  report?: { created?: number; updated?: number; unchanged?: number; removed?: number; kept?: number; scenePath?: string; contentHash?: string };
+  /** The bridge's GenerationReport (Editor/EdenSceneGenerator.cs), as JSON. */
+  report?: {
+    created?: number;
+    updated?: number;
+    unchanged?: number;
+    removed?: number;
+    orphaned?: number;
+    keptManual?: number;
+    locked?: number;
+    userObjects?: number;
+    scenePath?: string;
+    contentHash?: string;
+    changes?: string[];
+    notes?: string[];
+  };
 }
 
 export interface RemoteProjectInfo {

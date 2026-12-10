@@ -230,9 +230,14 @@ function LiveUnity({ mapId }: { mapId: string }) {
             <div className={`notice ${status.lastResult.ok ? 'ok' : 'error'} small`} data-testid="unity-last-result">
               {status.lastResult.message}
               {status.lastResult.report && (
-                <div className="tiny">
+                <div className="tiny" data-testid="unity-report">
                   created {status.lastResult.report.created ?? 0} · updated {status.lastResult.report.updated ?? 0} · unchanged {status.lastResult.report.unchanged ?? 0} · removed{' '}
-                  {status.lastResult.report.removed ?? 0} · kept manual {status.lastResult.report.kept ?? 0}
+                  {status.lastResult.report.removed ?? 0}
+                  {!!status.lastResult.report.keptManual && ` · ${status.lastResult.report.keptManual} kept where you moved them`}
+                  {!!status.lastResult.report.orphaned && ` · ${status.lastResult.report.orphaned} kept because you added things to them`}
+                  {!!status.lastResult.report.locked && ` · ${status.lastResult.report.locked} locked`}
+                  {status.lastResult.report.userObjects !== undefined && ` · ${status.lastResult.report.userObjects} of your own objects left untouched`}
+                  {status.lastResult.report.scenePath && <div className="mono">{status.lastResult.report.scenePath}</div>}
                 </div>
               )}
             </div>

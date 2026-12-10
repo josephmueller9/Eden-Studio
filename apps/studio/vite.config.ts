@@ -26,11 +26,18 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  // ignoreVary: hosts may send "Vary: Origin"; module scripts are requested with an Origin header
+  // and the precache requests were not, which would otherwise miss the cache when offline.
   e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((res) => {
+    caches.match(e.request, { ignoreSearch: true, ignoreVary: true }).then((hit) => hit || fetch(e.request).then((res) => {
       if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
       return res;
-    }).catch(() => caches.match('./index.html')))
+    }).catch((err) => {
+      // offline and not cached: pages fall back to the app shell; anything else fails normally
+      // (serving HTML in place of a script or image would only hide the real error)
+      if (e.request.mode === 'navigate') return caches.match('./index.html', { ignoreVary: true });
+      throw err;
+    }))
   );
 });
 `;

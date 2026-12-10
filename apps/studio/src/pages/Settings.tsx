@@ -345,6 +345,7 @@ function SyncCard() {
               setConflict(null);
               const out = await pushResolved(cfg, resolved, conflict.remoteRevision);
               await apply(out);
+              setStatus(`Applied your choices for ${conflict.conflicts.length} conflict(s) and merged everything else (server revision ${out.kind === 'merged' ? out.revision : '?'}). A safety snapshot of your previous version was stored.`);
             })
           }
         />
