@@ -188,6 +188,21 @@ used), Node 22.24.0, .NET SDK 11.0.100, Direct3D 11.
   `--build` (standalone player) was not run. Unity 6 (6000.6.12f1 is also installed here) was not run:
   the driver prefers 2022.3.
 
+### Review of the first Unity run; guard against the fake-null defect (2026-12-10)
+
+Reviewed commit 4e77026 (the run above) in the cloud session. Follow-ups:
+- **Guard:** `unity:check` now fails on `??` or `?.` after a call that returns a Unity object
+  (`GetComponent*`, `AddComponent`, `Shader.Find`, `FindObjectOfType`, `Resources.Load`,
+  `LoadAssetAtPath`, `Instantiate`), so the `?? AddComponent` defect cannot return unseen. Proven by
+  putting the old line back: the check failed on both sites, then passed once restored.
+- The one remaining case, `Shader.Find("Standard") ?? Shader.Find("Unlit/Color")` in
+  `EdenGenerationTests`, now compares with `== null`.
+- **Exported projects now target Unity 2022.3.62f3** (`UNITY_EDITOR_VERSION`), the version verified
+  above; Unity Hub shows a security alert for 2022.3.62f1.
+- Results here (Linux): typecheck clean; `npm test` 15 files, 94 tests; `test:e2e` 10 passed;
+  `unity:check` 6458 checks, 0 failures. Rerun `npm run unity:verify` on a computer with Unity to
+  confirm in the editor (the changes do not touch generation or play code paths).
+
 ## Blockers
 
 - ~~**Unity editor not available.**~~ Resolved 2026-12-10: `npm run unity:verify` passes in Unity

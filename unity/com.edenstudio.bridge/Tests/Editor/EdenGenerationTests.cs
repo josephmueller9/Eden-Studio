@@ -108,7 +108,9 @@ namespace EdenStudio.Editor.Tests
             var effect = new GameObject("My particle effect");
             effect.transform.SetParent(Find("entity", monster.id).transform, false);
             var wallRenderer = Find("mesh", wall.id).GetComponent<MeshRenderer>();
-            var myMaterial = new Material(Shader.Find("Standard") ?? Shader.Find("Unlit/Color")) { name = "My stone" };
+            var shader = Shader.Find("Standard");
+            if (shader == null) shader = Shader.Find("Unlit/Color");
+            var myMaterial = new Material(shader) { name = "My stone" };
             wallRenderer.sharedMaterial = myMaterial;
             Object.DestroyImmediate(Find("entity", npc.id).transform.Find("Placeholder").gameObject);
             var userTop = new GameObject("My scene object");

@@ -18,7 +18,7 @@
 import type { EdenProject } from './schema.js';
 import { buildManifest, type BuildManifest } from './build.js';
 
-export const UNITY_EDITOR_VERSION = '2022.3.62f1';
+export const UNITY_EDITOR_VERSION = '2022.3.62f3';
 export const UNITY_BRIDGE_PACKAGE = 'com.edenstudio.bridge';
 
 /**

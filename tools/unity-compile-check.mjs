@@ -261,6 +261,10 @@ function checkPackageLayout() {
   walk(PKG);
   // Unity can only attach (and reload) components whose class name matches the file name
   const badNames = [];
+  // `GetComponent<T>() ?? AddComponent<T>()` never adds in the editor (found by the first unity:verify run)
+  const fakeNull = [];
+  // calls that return a UnityEngine.Object, followed by ?? or ?. (which bypass Unity's overloaded == null)
+  const UNITY_NULL_TRAP = /\b(GetComponent\w*|AddComponent|Shader\.Find|FindObjectOfType|FindObjectsOfType|Resources\.Load|LoadAssetAtPath|Instantiate)\s*(<[^>()]*>)?\s*\([^()]*(\([^()]*\))?[^()]*\)\s*(\?\?|\?\.)/;
   const scan = (d) => {
     for (const name of fs.readdirSync(d)) {
       const p = path.join(d, name);
@@ -270,10 +274,16 @@ function checkPackageLayout() {
         for (const m of src.matchAll(/class\s+(\w+)\s*:\s*(MonoBehaviour|EditorWindow|ScriptableObject)\b/g)) {
           if (`${m[1]}.cs` !== name) badNames.push(`${path.relative(PKG, p)} declares ${m[1]}`);
         }
+        src.split('\n').forEach((line, i) => {
+          if (/^\s*(\/\/|\*|\/\/\/)/.test(line)) return;
+          if (UNITY_NULL_TRAP.test(line)) fakeNull.push(`${path.relative(PKG, p)}:${i + 1}`);
+        });
       }
     }
   };
   scan(PKG);
+  if (fakeNull.length) failures.push(`?? or ?. on a Unity object (a destroyed or missing one is a "fake null" only == sees; compare with != null instead): ${fakeNull.join(', ')}`);
+  else console.log('No ?? or ?. on Unity objects.');
   if (badNames.length) failures.push(`components must live in a file of the same name: ${badNames.join(', ')}`);
   else console.log('Every component class lives in a file of the same name.');
   if (missing.length) failures.push(`missing .meta files (run npm run unity:meta): ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ' …' : ''}`);

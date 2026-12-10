@@ -73,8 +73,10 @@ machine).
    that monsters die and rules fire.
 3. Compiles `Runtime`, `Editor` and the EditMode tests against Unity reference assemblies
    (UnityEngine/UnityEditor from `unity3d.sdk` 2021.1, NUnit 3.5), with warnings shown.
-4. Checks every component class lives in a file of the same name (Unity requirement) and every package
-   file has a `.meta` file.
+4. Checks every component class lives in a file of the same name (Unity requirement), every package
+   file has a `.meta` file, and no `??` or `?.` follows a call that returns a Unity object
+   (`GetComponent`, `AddComponent`, `Shader.Find`, …): Unity's missing or destroyed objects are "fake
+   nulls" that only `==` sees, the defect the first run inside Unity found.
 5. Runs the gameplay smoke test that `EdenVerify` runs inside Unity (`Runtime/Core/SmokeTest.cs`) on
    every scenario map with the grid navigator: the character walks to a safe reachable point, nobody
    enters a wall or water, minions spawn and walk their lanes, and an attacked monster takes damage.
@@ -168,7 +170,7 @@ at the game yourself) and F (live connection) still need a person.
 
 ### A. Prepare
 
-1. Install Unity Hub and Unity **2022.3 LTS** (the export targets 2022.3.62f1; any 2022.3 or newer
+1. Install Unity Hub and Unity **2022.3 LTS** (the export targets 2022.3.62f3, the version verified; any 2022.3 or newer
    works, Unity offers to open with your installed version). Built-in render pipeline (the default
    "3D" template pipeline).
 2. Get the studio running (README: `npm install && npm run build && npm start`, then open the printed
