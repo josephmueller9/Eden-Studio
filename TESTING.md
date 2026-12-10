@@ -87,6 +87,15 @@ machine).
    enters a wall or water, minions spawn and walk their lanes, and an attacked monster takes damage.
    In Unity the same code runs on the Unity NavMesh.
 
+## Latest full run
+
+2026-12-10, at the commit after ce1434f (no code changes since): `npm run typecheck` passed, `npm test` 127 of 127 in 20 files,
+`npm run test:e2e` 15 of 15 (smart map import with corrections and drawn maps, map editing with guided
+180° symmetry, guided setup, example project play, offline, two-device sync, team game, painterly look,
+Unity export, live Unity connection, visual settings, phone layout), `npm run unity:check` passed
+(C# compiles, parity, `.meta` files). Still open, needing the developer's own devices: steps D, E and the
+hands-on part of G in Unity, and a real-phone test (see `DEVELOPMENT_LOG.md`, last entry).
+
 ## Acceptance criteria (MASTER_SPEC §37)
 
 Status terms: **Verified** = an automated test in this repository exercises it end to end.
