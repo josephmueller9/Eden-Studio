@@ -1186,6 +1186,11 @@ export class Simulation {
     return out;
   }
 
+  /** Where a team sees from: each living unit of the team with its vision radius (for drawing fog). */
+  visionSources(team: string): { pos: Vec2; radius: number }[] {
+    return this.units.filter((v) => v.alive && v.team === team).map((v) => ({ pos: v.pos, radius: this.visionRadius(v) }));
+  }
+
   /** Whether a team sees a map point (for drawing fog and drops). */
   seesPoint(team: string, p: Vec2): boolean {
     if (!this.sight) return true;

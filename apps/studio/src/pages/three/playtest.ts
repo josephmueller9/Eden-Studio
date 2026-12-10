@@ -147,8 +147,8 @@ export class PlaytestRuntime {
     this.scene.add(this.clickMarker);
     if (this.sim.sight) {
       // fog of war: a dark layer over everything the player's team does not see
-      const cols = Math.min(96, Math.ceil(manifest.mapWidth / 1.5));
-      const rows = Math.min(96, Math.ceil(manifest.mapHeight / 1.5));
+      const cols = Math.min(72, Math.ceil(manifest.mapWidth / 1.5));
+      const rows = Math.min(72, Math.ceil(manifest.mapHeight / 1.5));
       const canvas = document.createElement('canvas');
       canvas.width = cols;
       canvas.height = rows;
@@ -559,18 +559,28 @@ export class PlaytestRuntime {
     const f = this.fog;
     const me = this.sim.player;
     if (!f || !me) return;
-    if (Math.abs(this.sim.time - f.at) < 0.25) return;
+    if (Math.abs(this.sim.time - f.at) < 0.4) return;
     f.at = this.sim.time;
     const g = f.canvas.getContext('2d');
-    if (!g) return;
+    const sight = this.sim.sight;
+    if (!g || !sight) return;
     const img = g.createImageData(f.cols, f.rows);
+    for (let i = 3; i < img.data.length; i += 4) img.data[i] = 150;
     const cw = this.manifest.mapWidth / f.cols;
     const ch = this.manifest.mapHeight / f.rows;
-    for (let r = 0; r < f.rows; r++) {
-      for (let c = 0; c < f.cols; c++) {
-        const seen = this.sim.seesPoint(me.team, { x: (c + 0.5) * cw, y: (r + 0.5) * ch });
-        const i = (r * f.cols + c) * 4;
-        img.data[i + 3] = seen ? 0 : 150;
+    // only the cells inside some viewer's radius need a line-of-sight test
+    for (const v of this.sim.visionSources(me.team)) {
+      const c0 = Math.max(0, Math.floor((v.pos.x - v.radius) / cw));
+      const c1 = Math.min(f.cols - 1, Math.floor((v.pos.x + v.radius) / cw));
+      const r0 = Math.max(0, Math.floor((v.pos.y - v.radius) / ch));
+      const r1 = Math.min(f.rows - 1, Math.floor((v.pos.y + v.radius) / ch));
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          const i = (r * f.cols + c) * 4 + 3;
+          if (img.data[i] === 0) continue;
+          const p = { x: (c + 0.5) * cw, y: (r + 0.5) * ch };
+          if (Math.hypot(p.x - v.pos.x, p.y - v.pos.y) <= v.radius && sight.clear(v.pos, p)) img.data[i] = 0;
+        }
       }
     }
     g.putImageData(img, 0, 0);

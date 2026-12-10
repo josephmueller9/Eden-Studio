@@ -1306,6 +1306,12 @@ namespace EdenStudio.Core
             return Manifest.match.unitVisionRadius + (v.kind == "player" ? PassiveAmount(v, "vision-bonus") : 0);
         }
 
+        /// <summary>Where a team sees from: each living unit of the team with its vision radius (for drawing fog).</summary>
+        public List<KeyValuePair<Vec2, double>> VisionSources(string team)
+        {
+            return Units.Where(v => v.alive && v.team == team).Select(v => new KeyValuePair<Vec2, double>(v.pos, VisionRadius(v))).ToList();
+        }
+
         /// <summary>Whether a team sees a map point (for drawing fog and drops).</summary>
         public bool SeesPoint(string team, Vec2 p)
         {

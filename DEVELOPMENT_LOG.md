@@ -457,6 +457,26 @@ lantern rings take the owning team's colour; bots have team-coloured rings. `tea
 Match rules (every `match` setting, the gear limit and the test loadout) have their own tab under
 Templates & data.
 
+## Heroes of Eden project from the keyed map (2026-12-10)
+
+Built by `examples/projects/private/generate-heroes.mjs` (private, git-ignored, with the map) into
+`examples/projects/private/heroes-of-eden.eden.json` and sent to the developer to import in the app.
+Smart Map Import of the keyed map, then the developer's answers: 180° mirror of the 9 lane turrets, the
+corner circle of each base is the Nexus (5000 HP, chosen default), turrets 2500 HP / 90 / 8 m, three lanes
+per team with their own minions (top ×3 HP ×0.7 dmg 33 g each; mid ×0.7 / ×1.9, 30 g; bot ×3.5 / ×3.5,
+40 g with 50% shared), waves every 30 s from 0:30, gold drops locked 20 s, 12 camps (40 g, first at 0:30,
+respawn 60 s), Magister (top-left circle, 4000 HP, 120 dmg, from 2:00 every 90 s, arena = drawn circle,
+20 dmg/s + 15% slow, 20%/s regen, 100 g drop + 50 g to helpers), Old Tusk (bottom-right, 5000 HP,
+150 dmg, from 3:30 every 270 s, no gold, −10% shop prices for the killing team for the rest of the game,
+stacking), 12 lanterns (5 hits, 10 m vision), fog of war (12 m), 5v5 with bots, 500 starting gold, hero
+bounty 200 + 15%, 10 s kill credit, +2% speed away from base over 178°, levels 1–20 with respawn 5→50 s,
+shop per base (team only): 5 gear slots × 10 tiers, 4 necklaces, potion.
+Chosen defaults to confirm: experience per level 60 (≈ level 20 at 25 min), Magister arena damage 20/s,
+Old Tusk heals 20%/s like Magister when left. A 10-minute bot-only match runs without errors (lanes
+connected, drops, pick-ups, lantern claims, turrets destroyed, no unit off the walkable ground).
+Known: two camps (2 and 7) are drawn on a wall edge; they spawn on the nearest ground and the
+validator says so. Bots do not shop yet.
+
 ## Constitution conflicts
 
 None so far. Two places where technical reality shaped the choice closest to the rule:
