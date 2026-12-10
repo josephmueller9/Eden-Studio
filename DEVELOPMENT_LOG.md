@@ -357,7 +357,23 @@ a color during import it was hard to see which marks on the map belonged to it.
 - **Test.** `importDrawing.spec.ts` checks that picking the turret color leaves no other hue on the
   preview, rings the 4 turrets, and that "Show all colors" ends it.
 
-## Blockers
+### Step E by script in `unity:verify` (2026-12-10)
+
+The developer's PC ran `npm run unity:verify -- --build` at edaa176: everything passed, including the live
+connection (F) and the standalone player run on its own (G). That leaves D (play by hand) and E (edit the
+scene by hand, then regenerate). E is now scripted like F and G. `EdenVerify.VerifyManualWork` copies the
+first scene into `Assets/EdenStudio/_VerifyManualWork` and moves a turret there. It adds "My cube" under
+Entities, gives a wall a material asset of your own, and saves. It then changes the blueprint the way the
+studio would (a monster camp moves 3 m, the vendor is deleted). It reopens the saved file and regenerates
+through `EdenSceneGenerator.Generate`, the same path as the menu.
+
+Expected: 0 created, 1 updated, 1 removed. The turret keeps your position, the cube and the material are
+yours, and each id appears once. A second regeneration has nothing to do. The copy, its manifest and the
+material are deleted afterwards. The copy is taken out of the build settings, and the previous
+"last generation" report is restored. This repeats, in a real project and through a saved scene file, what
+the EditMode test `RegenerationPreservesManualWork` checks in memory. It compiles against the Unity
+reference assemblies (`unity:check`, 0 warnings); it has not run inside Unity yet.
+
 
 - ~~**Unity editor not available.**~~ Resolved 2026-12-10: `npm run unity:verify` passes in Unity
   2022.3.62f3 and Unity 6000.6.12f1, standalone player included, on the developer's computer (above).

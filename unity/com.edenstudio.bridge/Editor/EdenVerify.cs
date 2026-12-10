@@ -79,7 +79,8 @@ namespace EdenStudio.Editor
     /// <summary>
     /// Verifies an Eden Studio Unity project end to end, inside Unity: generates every scene listed in
     /// eden-autogenerate.json, checks the generated objects, regenerates and checks nothing was duplicated,
-    /// builds the Unity NavMesh and runs the gameplay simulation on it, optionally builds a standalone player,
+    /// makes the manual edits of TESTING.md step E in a copy of the first scene (saved, reopened, regenerated from a
+    /// changed blueprint, then thrown away), builds the Unity NavMesh and runs the gameplay simulation on it, optionally builds a standalone player,
     /// then enters play mode and walks the character around while the collision check watches.
     ///
     /// Command line (what `npm run unity:verify` runs):
@@ -163,6 +164,7 @@ namespace EdenStudio.Editor
                 r.projectName = list.projectName;
                 Log("Verifying \"" + list.projectName + "\" in Unity " + r.unityVersion + " (" + r.platform + ", graphics " + r.graphics + "): " + list.scenes.Count + " scene(s).");
                 foreach (var s in list.scenes) VerifyScene(s, batch);
+                if (r.checks.All(c => c.ok)) VerifyManualWork(list.scenes[0], batch);
 
                 string buildPath = Arg("-edenBuildPlayer");
                 if (!string.IsNullOrEmpty(buildPath)) BuildPlayer(list, buildPath);
@@ -252,6 +254,122 @@ namespace EdenStudio.Editor
             Check(label, "scene in build settings", inBuild, inBuild ? "listed and enabled" : s.scene + " is missing from File > Build Settings");
 
             SimulateOnNavMesh(label, m);
+        }
+
+        // ------------------------------------------------------------------ your work survives regeneration (step E)
+
+        const string ManualFolder = "Assets/EdenStudio/_VerifyManualWork";
+
+        /// <summary>
+        /// TESTING.md step E without the hands: in a copy of the scene, move a turret, add a cube of your own under
+        /// Entities and give a wall a material asset of your own, then save. The blueprint then changes the way Eden
+        /// Studio would change it (a monster camp moves, the vendor is deleted) and the scene is regenerated through
+        /// the same path as Eden Studio › Generate Scenes From Data, from the saved file. The copy, its manifest and the
+        /// material are deleted afterwards and the copy never stays in the build settings.
+        /// </summary>
+        static void VerifyManualWork(AutoGenerateScene s, bool batch)
+        {
+            string label = (string.IsNullOrEmpty(s.mapName) ? s.scene : s.mapName) + " (copy with your edits)";
+            string scenePath = ManualFolder + "/ManualWork.unity";
+            string manifestPath = ManualFolder + "/ManualWork.eden-build.json";
+            // the copy must not become the "last generation" the bridge window and Eden Studio show
+            string lastReport = File.Exists(EdenSceneGenerator.ReportPath) ? File.ReadAllText(EdenSceneGenerator.ReportPath) : null;
+            try
+            {
+                if (AssetDatabase.IsValidFolder(ManualFolder)) AssetDatabase.DeleteAsset(ManualFolder);
+                EdenSceneGenerator.EnsureFolder(ManualFolder);
+                var m = EdenUnity.ParseManifest(File.ReadAllText(s.manifest));
+                var turret = m.entities.FirstOrDefault(e => e.typeId == "turret");
+                var camp = m.entities.FirstOrDefault(e => e.typeId == "monster");
+                var gone = m.entities.FirstOrDefault(e => e.typeId == "vendor") ?? m.entities.LastOrDefault(e => e.typeId == "minion-spawner");
+                var wall = m.meshes.FirstOrDefault(x => x.kind == "wall" && x.collider);
+                if (turret == null || camp == null || gone == null || wall == null)
+                {
+                    Check(label, "your edits survive regeneration", false, "the map needs a turret, a monster camp, a vendor or spawner and a wall for this check");
+                    return;
+                }
+                File.WriteAllText(manifestPath, File.ReadAllText(s.manifest));
+                AssetDatabase.ImportAsset(manifestPath);
+                EdenSceneGenerator.Generate(manifestPath, scenePath, !batch);
+
+                // your edits in Unity, saved like you would save them
+                var scene = SceneManager.GetActiveScene();
+                var turretGo = FindGenerated(scene, "entity", turret.id);
+                turretGo.transform.position += new Vector3(2f, 0f, 1f);
+                Vector3 movedTo = turretGo.transform.localPosition;
+                var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cube.name = "My cube";
+                cube.transform.SetParent(FindGenerated(scene, "group", "entities").transform, false);
+                cube.transform.localPosition = new Vector3((float)m.mapWidth / 2f, 3f, (float)m.mapHeight / 2f);
+                var wallRenderer = FindGenerated(scene, "mesh", wall.id).GetComponent<MeshRenderer>();
+                var myMaterial = new Material(wallRenderer.sharedMaterial) { name = "My stone", color = new Color(0.55f, 0.35f, 0.25f) };
+                AssetDatabase.CreateAsset(myMaterial, ManualFolder + "/My stone.mat");
+                wallRenderer.sharedMaterial = myMaterial;
+                EditorSceneManager.MarkSceneDirty(scene);
+                if (!EditorSceneManager.SaveScene(scene, scenePath)) throw new IOException("Unity could not save " + scenePath);
+
+                // the blueprint changes in Eden Studio: a monster camp moves, the vendor (or a spawner) is deleted
+                var campNow = m.entities.First(e => e.id == camp.id);
+                campNow.position.x += 3;
+                campNow.hash = campNow.hash + "-moved";
+                m.entities.RemoveAll(e => e.id == gone.id);
+                m.contentHash = m.contentHash + "-edited";
+                File.WriteAllText(manifestPath, JsonUtility.ToJson(m, true));
+                AssetDatabase.ImportAsset(manifestPath);
+
+                // regenerate from the saved scene file
+                scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                var second = EdenSceneGenerator.Generate(manifestPath, scenePath, !batch);
+                state.result.reports.Add(second);
+                scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+
+                var problems = new List<string>();
+                if (second.created != 0) problems.Add(second.created + " created (expected 0)");
+                if (second.updated != 1) problems.Add(second.updated + " updated (expected 1, the camp)");
+                if (second.removed != 1) problems.Add(second.removed + " removed (expected 1, the " + gone.typeId + ")");
+                if (second.keptManual < 1) problems.Add("your moved turret was not reported as kept");
+                var turretAfter = FindGenerated(scene, "entity", turret.id);
+                if (turretAfter == null || (turretAfter.transform.localPosition - movedTo).magnitude > 1e-3f) problems.Add("your turret position was not kept");
+                var campAfter = FindGenerated(scene, "entity", camp.id);
+                if (campAfter == null || (campAfter.transform.localPosition - EdenUnity.ToWorld(campNow.position)).magnitude > 1e-3f) problems.Add("the moved camp did not follow the blueprint");
+                if (FindGenerated(scene, "entity", gone.id) != null) problems.Add("the deleted " + gone.typeId + " is still there");
+                var cubes = FindInScene<Transform>(scene).Where(t => t.name == "My cube").ToList();
+                if (cubes.Count != 1 || cubes[0].parent == null || cubes[0].parent.GetComponent<EdenGenerated>() == null || cubes[0].parent.GetComponent<EdenGenerated>().stableId != "entities")
+                    problems.Add(cubes.Count + " of your cubes under Entities (expected 1)");
+                var wallAfter = FindGenerated(scene, "mesh", wall.id);
+                string matPath = wallAfter == null ? "" : AssetDatabase.GetAssetPath(wallAfter.GetComponent<MeshRenderer>().sharedMaterial);
+                if (matPath != ManualFolder + "/My stone.mat") problems.Add("the wall's material is " + (matPath == "" ? "not yours" : matPath));
+                var dupes = Generated(scene).GroupBy(g => g.kind + ":" + g.stableId).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+                if (dupes.Count > 0) problems.Add("duplicated: " + string.Join(", ", dupes.Take(5).ToArray()));
+                Check(label, "your edits survive regeneration", problems.Count == 0,
+                    problems.Count == 0 ? second.Summary() + "; your turret position, your cube and your material kept; each id once" : string.Join("; ", problems.ToArray()));
+
+                var third = EdenSceneGenerator.Generate(manifestPath, scenePath, !batch);
+                Check(label, "regenerate again: nothing to do", third.created == 0 && third.updated == 0 && third.removed == 0 && third.orphaned == 0, third.Summary());
+            }
+            catch (Exception ex)
+            {
+                Check(label, "your edits survive regeneration", false, ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                try
+                {
+                    EditorBuildSettings.scenes = EditorBuildSettings.scenes.Where(b => b.path != scenePath).ToArray();
+                    EditorSceneManager.OpenScene(s.scene, OpenSceneMode.Single);
+                    AssetDatabase.DeleteAsset(ManualFolder);
+                    if (lastReport != null) File.WriteAllText(EdenSceneGenerator.ReportPath, lastReport);
+                }
+                catch (Exception ex)
+                {
+                    Log("Could not clean up " + ManualFolder + ": " + ex.Message);
+                }
+            }
+        }
+
+        static EdenGenerated FindGenerated(Scene scene, string kind, string id)
+        {
+            return Generated(scene).FirstOrDefault(g => g.kind == kind && g.stableId == id);
         }
 
         static void CheckStructure(string label, BuildManifest m, Scene scene)
