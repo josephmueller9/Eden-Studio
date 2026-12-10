@@ -210,6 +210,11 @@ Reviewed commit 4e77026 (the run above) in the cloud session. Follow-ups:
 - **Heroes of Eden map not supplied.** Acceptance uses `examples/maps/moba-clean.png` and
   `moba-handdrawn.png`. No claim of validation against the real map is made.
 - **No physical phone.** The phone layout is tested in an emulated Pixel 7 (touch events, viewport).
+  A private Vercel deployment for a real-phone test was attempted (2026-12-10) and refused: the
+  developer's Vercel account has no GitHub login connection yet. The studio is a static, hash-routed
+  PWA (`apps/studio/dist`); once linked it deploys with install `npm ci`, build
+  `npm run build -w @eden/core && npm run build -w @eden/studio`, output `apps/studio/dist`. Without
+  Vercel: `npm start` on a computer and open the printed network address on a phone on the same Wi-Fi.
 
 ## Constitution conflicts
 
