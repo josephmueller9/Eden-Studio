@@ -41,7 +41,7 @@ export function Home() {
   return (
     <div className="page">
       {confirmNode}
-      <div className="card">
+      <div className="card hero">
         <h1>Your projects</h1>
         <p className="muted">
           Eden Studio guides you step by step. Every project starts empty: nothing is added to your game until you choose it. Projects are saved on this device and work

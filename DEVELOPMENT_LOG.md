@@ -326,19 +326,48 @@ needs nothing on the computer.
 - Limits: the hosted copy has no sync server, so devices do not sync and the live Unity connection
   needs the local `npm start`. Projects move between devices as exported files.
 
+### Green theme and a color finder for Smart Map Import (2026-12-10)
+
+The developer asked for a sleeker interface with green as the main color, and reported that while picking
+a color during import it was hard to see which marks on the map belonged to it.
+
+- **Palette.** At the developer's request the theme uses one combination from Sanzo Wada's *A Dictionary
+  of Color Combinations* (Seigensha, based on his 1933-34 *Haishoku Soukan*): No. 294, Cossack Green
+  `#437742`, Sulphur Yellow `#f5ecc2`, Cream Yellow `#fdbf68` and Salvia Blue `#97acc8` (values from the
+  open dataset github.com/mattdesl/dictionary-of-colour-combinations). Each color has one job: green for
+  the brand, primary buttons, selection and progress; Sulphur Yellow tints the neutrals; Cream Yellow marks
+  "in progress"; Salvia Blue is information. Danger keeps a brick red outside the combination so errors
+  never look decorative. Raw color ramps (`--g-*`, `--n-*`) are separate from the tokens the components
+  use (`--brand`, `--line`, ...), following common design-system practice. White text on Cossack Green has
+  a 5.3:1 contrast (WCAG AA). Muted text on the page background is 4.7:1.
+- **Look.** Same layout and class names (the tests rely on them). Changes: a dark green gradient header;
+  a navigation pill with an accent bar; softer shadows and 14 px radii; visible keyboard focus rings;
+  hover states on buttons, chips and options; a blurred modal backdrop. The app icon, `theme-color` and
+  manifest colors now use the same palette.
+- **Color finder.** While a color is picked, every other pixel of the preview is grey, low-contrast and at
+  the opposite brightness: dark around light colors and light around dark ones (WCAG relative
+  luminance above 0.3 counts as light). The picked color keeps its own color, or its meaning's color once
+  it has one; before, unassigned colors in the Meaning view showed as magenta. A one-pixel outline in
+  black or white thickens tiny marks. Every small mark, at most 4% of the image's side, gets a pulsing
+  ring (white on dark maps, dark on light maps), and marks close together share one ring. A bar under
+  the map names the color, counts the circled marks, and offers "Show all colors". A picked region is
+  painted orange, blue or magenta, whichever is furthest from the picked color. Checked on the
+  developer's Heroes of Eden map: all 12 lanterns are ringed on a dark map, and the red turret dots on
+  a light map.
+- **Test.** `importDrawing.spec.ts` checks that picking the turret color leaves no other hue on the
+  preview, rings the 4 turrets, and that "Show all colors" ends it.
+
 ## Blockers
 
 - ~~**Unity editor not available.**~~ Resolved 2026-12-10: `npm run unity:verify` passes in Unity
   2022.3.62f3 and Unity 6000.6.12f1, standalone player included, on the developer's computer (above).
   Remaining by hand: `TESTING.md` steps D and E; F is now checked by `unity:verify` (not yet run in Unity).
-- **Heroes of Eden map not supplied.** Acceptance uses `examples/maps/moba-clean.png` and
-  `moba-handdrawn.png`. No claim of validation against the real map is made.
-- **No physical phone.** The phone layout is tested in an emulated Pixel 7 (touch events, viewport).
-  A private Vercel deployment for a real-phone test was attempted (2026-12-10) and refused: the
-  developer's Vercel account has no GitHub login connection yet. The studio is a static, hash-routed
-  PWA (`apps/studio/dist`); once linked it deploys with install `npm ci`, build
-  `npm run build -w @eden/core && npm run build -w @eden/studio`, output `apps/studio/dist`. Without
-  Vercel: `npm start` on a computer and open the printed network address on a phone on the same Wi-Fi.
+- ~~**Heroes of Eden map not supplied.**~~ Supplied 2026-12-10. The acceptance test is
+  `heroes-acceptance.test`. The image is kept out of the public repository
+  (`examples/maps/private/`, git-ignored) until the developer says it may be published.
+- **No physical phone test yet.** The phone layout is tested in an emulated Pixel 7 (touch events,
+  viewport). The hosted copy (https://josephmueller9.github.io/Eden-Studio/) makes a real-phone check one
+  link away; it is waiting on the developer.
 
 ## Constitution conflicts
 

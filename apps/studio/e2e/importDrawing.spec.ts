@@ -145,3 +145,37 @@ test('select several regions with a box and give them one meaning', async ({ pag
   expect(map.shapes.filter((s: any) => s.categoryId === 'cat_wall')).toHaveLength(2);
   expect(Object.values(map.imports[0].regionAssignments).filter((v) => v === 'cat_objective').length).toBe(selected);
 });
+
+/**
+ * Finding one color: while a color is picked, everything else on the preview is grey (no other hue is left),
+ * the picked color keeps its own color, and each small mark of it gets a ring. "Show all colors" ends it.
+ */
+test('picking a color greys out the rest of the map and circles its small marks', async ({ page }) => {
+  const id = await createProject(page, 'Find a color');
+  await answerQuestions(page, { genre: 'moba' });
+  await page.goto(projectUrl(id, 'map'));
+  await page.getByTestId('create-map-import').click();
+  await page.getByTestId('import-file-input').setInputFiles(join(MAPS, 'moba-page.png'));
+  await page.getByTestId('import-analyze').click();
+  await expect(page.getByTestId('import-color-row').first()).toBeVisible({ timeout: 30_000 });
+  await page.locator('[data-testid=import-color-row][data-color="#08def9"] .swatch').click();
+  await expect(page.getByTestId('import-focus-bar')).toContainText('#08def9');
+  await expect(page.getByTestId('import-focus-bar')).toContainText('4 small marks circled');
+  await expect(page.getByTestId('import-locator')).toHaveCount(4);
+  const pixels = await page.getByTestId('import-preview-canvas').evaluate((c: HTMLCanvasElement) => {
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let picked = 0;
+    let otherHue = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] === d[i + 1] && d[i + 1] === d[i + 2]) continue; // grey
+      if (d[i] === 8 && d[i + 1] === 222 && d[i + 2] === 249) picked++;
+      else otherHue++;
+    }
+    return { picked, otherHue };
+  });
+  expect(pixels.picked).toBeGreaterThan(0);
+  expect(pixels.otherHue).toBe(0);
+  await page.getByTestId('import-focus-clear').click();
+  await expect(page.getByTestId('import-focus-bar')).toHaveCount(0);
+  await expect(page.getByTestId('import-locator')).toHaveCount(0);
+});

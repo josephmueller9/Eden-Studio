@@ -28,6 +28,7 @@ import {
   type GameMap,
   type ImportAnalysis,
   type ImportAssignments,
+  type ImportRegion,
   type ImportSettings,
   type RasterImage,
   type SemanticCategory,
@@ -334,6 +335,10 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
                   setSelectedRegions(ids);
                   setActiveRegion(null);
                 }}
+                onClearFocus={() => {
+                  setActiveCluster(null);
+                  setActiveRegion(null);
+                }}
                 onPick={(x, y) => {
                   const c = clusterAt(analysis, x, y);
                   const r = regionAt(analysis, x, y);
@@ -616,6 +621,7 @@ function AnalysisPreview({
   boxMode = false,
   onBox,
   onPick,
+  onClearFocus,
 }: {
   source: Source;
   analysis: ImportAnalysis;
@@ -628,9 +634,52 @@ function AnalysisPreview({
   boxMode?: boolean;
   onBox?: (box: { minX: number; minY: number; maxX: number; maxY: number }) => void;
   onPick: (x: number, y: number) => void;
+  onClearFocus?: () => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const { width: w, height: h } = analysis;
+  const activeIdx = activeCluster ? analysis.clusters.findIndex((cl) => cl.id === activeCluster) : -1;
+  // The color being looked for is shown as it is; everything else turns grey and moves to the opposite brightness
+  // (dark around light colors, light around dark ones), so even a few-pixel mark of that color stands out.
+  const focus = useMemo(() => {
+    if (activeIdx < 0) return null;
+    const cluster = analysis.clusters[activeIdx];
+    const cat = categories.find((c) => c.id === assign.colors[cluster.id]);
+    const shown = mode === 'result' && cat ? hexToRgb(cat.color) : hexToRgb(cluster.color);
+    return { cluster, shown, darkRest: relativeLuminance(shown) > 0.3 };
+  }, [analysis, activeIdx, categories, assign, mode]);
+  // small marks get a ring around them so they can be found at a glance
+  const locators = useMemo(() => {
+    const side = Math.max(w, h);
+    const small = (r: ImportRegion) => Math.max(r.bbox.maxX - r.bbox.minX + 1, r.bbox.maxY - r.bbox.minY + 1) <= Math.max(6, side * 0.04);
+    const picked = new Set<ImportRegion>();
+    if (focus) for (const r of analysis.regions) if (r.clusterId === focus.cluster.id && small(r)) picked.add(r);
+    for (const id of [activeRegion, ...selectedRegions]) {
+      const r = id ? analysis.regions.find((x) => x.id === id) : undefined;
+      if (r && small(r)) picked.add(r);
+    }
+    // marks close together share one ring
+    const minR = side * 0.022;
+    const ring = (b: ImportRegion['bbox']) => ({
+      x: (b.minX + b.maxX + 1) / 2,
+      y: (b.minY + b.maxY + 1) / 2,
+      r: Math.max(Math.hypot(b.maxX - b.minX + 1, b.maxY - b.minY + 1) / 2 + 3, minR),
+    });
+    const groups: { key: string; box: ImportRegion['bbox']; marks: number; x: number; y: number; r: number }[] = [];
+    for (const reg of picked) {
+      const own = ring(reg.bbox);
+      const near = groups.find((g) => Math.hypot(g.x - own.x, g.y - own.y) < g.r + own.r * 0.5);
+      if (near) {
+        const b = near.box;
+        near.box = { minX: Math.min(b.minX, reg.bbox.minX), minY: Math.min(b.minY, reg.bbox.minY), maxX: Math.max(b.maxX, reg.bbox.maxX), maxY: Math.max(b.maxY, reg.bbox.maxY) };
+        near.marks += focus && reg.clusterId === focus.cluster.id ? 1 : 0;
+        Object.assign(near, ring(near.box));
+      } else groups.push({ key: reg.id, box: { ...reg.bbox }, marks: focus && reg.clusterId === focus.cluster.id ? 1 : 0, ...own });
+      if (groups.length >= 150) break;
+    }
+    return groups;
+  }, [analysis, focus, activeRegion, selectedRegions, w, h]);
+  const smallCount = locators.reduce((n, l) => n + l.marks, 0);
   useEffect(() => {
     const c = ref.current!;
     c.width = w;
@@ -646,7 +695,6 @@ function AnalysisPreview({
       if (cat === OUTLINE) return [40, 60, 90];
       return catColor.get(cat) ?? [255, 0, 255];
     });
-    const activeIdx = activeCluster ? analysis.clusters.findIndex((cl) => cl.id === activeCluster) : -1;
     const activeRegionIdx = activeRegion ? analysis.regions.findIndex((r) => r.id === activeRegion) : -1;
     const selected = new Set(selectedRegions.map((id) => analysis.regions.findIndex((r) => r.id === id)));
     // in the meaning view, boundary lines are shown split between the areas on each side, as they will be imported
@@ -657,25 +705,40 @@ function AnalysisPreview({
       const base = ctx.getImageData(0, 0, w, h);
       img.data.set(base.data);
     }
+    // 1 = the color being looked for, 2 = the picked or selected region(s)
+    const hi = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      const ri = regionMap[i];
+      if ((activeRegionIdx >= 0 && ri === activeRegionIdx) || selected.has(ri)) hi[i] = 2;
+      else if (activeIdx >= 0 && analysis.labels[i] === activeIdx) hi[i] = 1;
+    }
+    const regionMark = contrastingMark(focus?.shown ?? null);
+    const clusterRgb = analysis.clusters.map((cl) => hexToRgb(cl.color));
+    const assigned = analysis.regions.map((r) => !!effectiveRegionCategory(analysis, assign, r));
+    const halo: [number, number, number] = focus && focus.darkRest ? [255, 255, 255] : [0, 0, 0];
     for (let i = 0; i < w * h; i++) {
       const ri = regionMap[i];
       let rgb: [number, number, number];
       if (mode === 'original') rgb = [img.data[i * 4], img.data[i * 4 + 1], img.data[i * 4 + 2]];
       else rgb = regionColor[ri] ?? [0, 0, 0];
-      let a = 255;
-      if (activeIdx >= 0 && analysis.labels[i] !== activeIdx) {
-        // dim everything that does not belong to the color being configured
-        rgb = [rgb[0] * 0.35 + 160, rgb[1] * 0.35 + 160, rgb[2] * 0.35 + 160];
+      if (hi[i] === 2) rgb = regionMark;
+      // the color being looked for keeps its own color (or its meaning, once it has one) in every view
+      else if (hi[i] === 1 && mode !== 'original' && !(mode === 'result' && assigned[ri])) rgb = clusterRgb[activeIdx];
+      else if (hi[i] === 0 && (focus || activeRegionIdx >= 0 || selected.size > 0) && touchesHighlight(hi, i, w, h)) rgb = halo;
+      else if (hi[i] === 0 && focus) {
+        // grey, low-contrast rest of the map at the opposite brightness of the color being looked for
+        const base = mode === 'original' ? rgb : clusterRgb[analysis.labels[i]];
+        const g = (base[0] * 0.299 + base[1] * 0.587 + base[2] * 0.114) / 255;
+        const v = focus.darkRest ? 28 + g * 62 : 182 + g * 58;
+        rgb = [v, v, v];
       }
-      if ((activeRegionIdx >= 0 && ri === activeRegionIdx) || selected.has(ri)) rgb = [255, 120, 0];
       img.data[i * 4] = rgb[0];
       img.data[i * 4 + 1] = rgb[1];
       img.data[i * 4 + 2] = rgb[2];
-      img.data[i * 4 + 3] = a;
-      a = 255;
+      img.data[i * 4 + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
-  }, [source, analysis, assign, categories, mode, activeCluster, activeRegion, selectedRegions, w, h]);
+  }, [source, analysis, assign, categories, mode, activeIdx, focus, activeRegion, selectedRegions, w, h]);
   // box selection, in analysis pixels
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const toPx = (e: React.PointerEvent) => {
@@ -684,47 +747,114 @@ function AnalysisPreview({
   };
   return (
     <div className="import-preview">
-      <canvas
-        ref={ref}
-        style={{ imageRendering: 'pixelated' }}
-        data-testid="import-preview-canvas"
-        onPointerDown={(e) => {
-          if (!boxMode) return;
-          (e.target as HTMLCanvasElement).setPointerCapture(e.pointerId);
-          const p = toPx(e);
-          setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
-        }}
-        onPointerMove={(e) => {
-          if (!drag) return;
-          const p = toPx(e);
-          setDrag((d) => (d ? { ...d, x1: p.x, y1: p.y } : d));
-        }}
-        onPointerUp={() => {
-          if (!drag) return;
-          onBox?.({ minX: Math.min(drag.x0, drag.x1), minY: Math.min(drag.y0, drag.y1), maxX: Math.max(drag.x0, drag.x1), maxY: Math.max(drag.y0, drag.y1) });
-          setDrag(null);
-        }}
-        onClick={(e) => {
-          if (boxMode) return;
-          const r = (e.target as HTMLCanvasElement).getBoundingClientRect();
-          onPick(Math.floor(((e.clientX - r.left) / r.width) * w), Math.floor(((e.clientY - r.top) / r.height) * h));
-        }}
-      />
-      {drag && (
-        <div
-          style={{
-            position: 'absolute',
-            left: `${(Math.min(drag.x0, drag.x1) / w) * 100}%`,
-            top: `${(Math.min(drag.y0, drag.y1) / h) * 100}%`,
-            width: `${(Math.abs(drag.x1 - drag.x0) / w) * 100}%`,
-            height: `${(Math.abs(drag.y1 - drag.y0) / h) * 100}%`,
-            border: '2px dashed #d9480f',
-            pointerEvents: 'none',
+      <div className="import-canvas">
+        <canvas
+          ref={ref}
+          style={{ imageRendering: 'pixelated' }}
+          data-testid="import-preview-canvas"
+          onPointerDown={(e) => {
+            if (!boxMode) return;
+            (e.target as HTMLCanvasElement).setPointerCapture(e.pointerId);
+            const p = toPx(e);
+            setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+          }}
+          onPointerMove={(e) => {
+            if (!drag) return;
+            const p = toPx(e);
+            setDrag((d) => (d ? { ...d, x1: p.x, y1: p.y } : d));
+          }}
+          onPointerUp={() => {
+            if (!drag) return;
+            onBox?.({ minX: Math.min(drag.x0, drag.x1), minY: Math.min(drag.y0, drag.y1), maxX: Math.max(drag.x0, drag.x1), maxY: Math.max(drag.y0, drag.y1) });
+            setDrag(null);
+          }}
+          onClick={(e) => {
+            if (boxMode) return;
+            const r = (e.target as HTMLCanvasElement).getBoundingClientRect();
+            onPick(Math.floor(((e.clientX - r.left) / r.width) * w), Math.floor(((e.clientY - r.top) / r.height) * h));
           }}
         />
+        {locators.length > 0 && (
+          <svg className={`locators ${focus?.darkRest ? 'on-dark' : 'on-light'}`} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+            {locators.map((l) => (
+              <g key={l.key} data-testid="import-locator">
+                <circle cx={l.x} cy={l.y} r={l.r} className="ring-under" vectorEffect="non-scaling-stroke" />
+                <circle cx={l.x} cy={l.y} r={l.r} className="ring" vectorEffect="non-scaling-stroke" />
+              </g>
+            ))}
+          </svg>
+        )}
+        {drag && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${(Math.min(drag.x0, drag.x1) / w) * 100}%`,
+              top: `${(Math.min(drag.y0, drag.y1) / h) * 100}%`,
+              width: `${(Math.abs(drag.x1 - drag.x0) / w) * 100}%`,
+              height: `${(Math.abs(drag.y1 - drag.y0) / h) * 100}%`,
+              border: '2px dashed #d9480f',
+              pointerEvents: 'none',
+            }}
+          />
+        )}
+      </div>
+      {focus && (
+        <div className="focus-bar" data-testid="import-focus-bar">
+          <span className="swatch" style={{ background: focus.cluster.color }} />
+          <span>
+            Showing <strong>{focus.cluster.color}</strong> only, the rest is greyed out
+            {smallCount > 0 && (
+              <>
+                {' '}
+                · {smallCount} small mark{smallCount === 1 ? '' : 's'} circled
+              </>
+            )}
+          </span>
+          {onClearFocus && (
+            <button className="btn small ghost" onClick={onClearFocus} data-testid="import-focus-clear">
+              Show all colors
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
+}
+
+/** WCAG relative luminance of an sRGB color, 0 (black) to 1 (white). */
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const ch = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+}
+
+/** The highlight for a picked region: whichever of orange, blue or magenta is furthest from the color being looked for. */
+function contrastingMark(from: [number, number, number] | null): [number, number, number] {
+  const marks: [number, number, number][] = [
+    [255, 106, 0],
+    [0, 132, 255],
+    [225, 0, 170],
+  ];
+  if (!from) return marks[0];
+  const dist = (m: [number, number, number]) => (m[0] - from[0]) ** 2 + (m[1] - from[1]) ** 2 + (m[2] - from[2]) ** 2;
+  return marks.reduce((best, m) => (dist(m) > dist(best) ? m : best));
+}
+
+/** Whether a pixel that is not highlighted touches one that is (8 neighbours): those pixels draw the outline. */
+function touchesHighlight(hi: Uint8Array, i: number, w: number, h: number): boolean {
+  const x = i % w;
+  const y = (i - x) / w;
+  for (let dy = -1; dy <= 1; dy++) {
+    const yy = y + dy;
+    if (yy < 0 || yy >= h) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx;
+      if ((dx || dy) && xx >= 0 && xx < w && hi[yy * w + xx]) return true;
+    }
+  }
+  return false;
 }
 
 function ColorRow({
