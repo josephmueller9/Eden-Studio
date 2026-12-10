@@ -252,7 +252,7 @@ left to a person):
 
 - ~~**Unity editor not available.**~~ Resolved 2026-12-10: `npm run unity:verify` passes in Unity
   2022.3.62f3 and Unity 6000.6.12f1, standalone player included, on the developer's computer (above).
-  Remaining by hand: `TESTING.md` steps D, E and F.
+  Remaining by hand: `TESTING.md` steps D and E; F is now checked by `unity:verify` (not yet run in Unity).
 - **Heroes of Eden map not supplied.** Acceptance uses `examples/maps/moba-clean.png` and
   `moba-handdrawn.png`. No claim of validation against the real map is made.
 - **No physical phone.** The phone layout is tested in an emulated Pixel 7 (touch events, viewport).
