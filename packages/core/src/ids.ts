@@ -39,6 +39,19 @@ export function setDeterministicIds(seed: number | null): void {
   counter = 0;
 }
 
+/** Run fn with deterministic ids (restoring the previous id state afterwards). */
+export function withDeterministicIds<T>(seed: number, fn: () => T): T {
+  const saved = { seed: deterministicSeed, counter };
+  deterministicSeed = seed >>> 0;
+  counter = 0;
+  try {
+    return fn();
+  } finally {
+    deterministicSeed = saved.seed;
+    counter = saved.counter;
+  }
+}
+
 /** Small deterministic hash (FNV-1a, 32 bit) used for content hashes. Not cryptographic. */
 export function hashString(input: string): string {
   let h = 0x811c9dc5;

@@ -320,7 +320,7 @@ export function resyncCounterpart(map: GameMap, sourceId: string): GameMap {
     return {
       ...map,
       shapes: map.shapes.map((x) =>
-        x.symmetry?.groupId === gid && x.symmetry.role === 'counterpart' ? { ...x, geometry: transformGeometry(shape.geometry, s.type, s.origin), categoryId: shape.categoryId } : x,
+        x.symmetry?.groupId === gid && x.symmetry.role === 'counterpart' && !x.symmetry.deviated ? { ...x, geometry: transformGeometry(shape.geometry, s.type, s.origin), categoryId: shape.categoryId } : x,
       ),
     };
   }
@@ -330,7 +330,7 @@ export function resyncCounterpart(map: GameMap, sourceId: string): GameMap {
     return {
       ...map,
       paths: map.paths.map((x) =>
-        x.symmetry?.groupId === gid && x.symmetry.role === 'counterpart' ? { ...x, points: path.points.map((p) => transformPoint(p, s.type, s.origin)) } : x,
+        x.symmetry?.groupId === gid && x.symmetry.role === 'counterpart' && !x.symmetry.deviated ? { ...x, points: path.points.map((p) => transformPoint(p, s.type, s.origin)) } : x,
       ),
     };
   }
@@ -340,7 +340,7 @@ export function resyncCounterpart(map: GameMap, sourceId: string): GameMap {
     return {
       ...map,
       zones: map.zones.map((x) =>
-        x.symmetry?.groupId === gid && x.symmetry.role === 'counterpart' ? { ...x, geometry: transformGeometry(zone.geometry, s.type, s.origin) } : x,
+        x.symmetry?.groupId === gid && x.symmetry.role === 'counterpart' && !x.symmetry.deviated ? { ...x, geometry: transformGeometry(zone.geometry, s.type, s.origin) } : x,
       ),
     };
   }

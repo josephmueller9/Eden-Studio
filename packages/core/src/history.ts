@@ -88,3 +88,4 @@ export class History<T> {
     return { past: this.past.map((s) => s.label.replace(/^~/, '')), future: this.future.map((s) => s.label.replace(/^~/, '')) };
   }
 }
+export type { Draft } from 'immer';

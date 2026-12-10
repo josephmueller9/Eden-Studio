@@ -280,7 +280,7 @@ export function convertImport(input: ConversionInput): ConversionResult {
         layerId: zoneLayer,
         zoneType: cat.zoneType ?? 'custom',
         geometry,
-        properties: { ...cat.properties, providesGround: true },
+        properties: { ...cat.properties, providesGround: true, categoryId: cat.id },
       });
     } else {
       shapes.push({
