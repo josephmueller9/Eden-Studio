@@ -42,7 +42,8 @@ function hasDotnet() {
 // ---------------------------------------------------------------- 1. manifests + reference traces
 
 step('Building the TypeScript core');
-if (run('npx', ['tsc', '-p', 'packages/core']) !== 0) {
+// tsc through Node itself: `npx` is a .cmd shim on Windows, which spawnSync cannot start without a shell
+if (run(process.execPath, [path.join(ROOT, 'node_modules/typescript/bin/tsc'), '-p', 'packages/core']) !== 0) {
   console.error('The core does not build; fix TypeScript errors first.');
   process.exit(1);
 }
@@ -77,7 +78,7 @@ for (const name of ['art-playground-idle', 'monsters-rules', 'navigation-gap', '
   }
 }
 
-run('node', [path.join(ROOT, 'tools/generate-unity-meta.mjs')]);
+run(process.execPath, [path.join(ROOT, 'tools/generate-unity-meta.mjs')]);
 
 const rngSeeds = [1, 2, 12345, 4294967295];
 fs.writeFileSync(
@@ -124,6 +125,7 @@ if (doSim) {
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
     <LangVersion>9.0</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

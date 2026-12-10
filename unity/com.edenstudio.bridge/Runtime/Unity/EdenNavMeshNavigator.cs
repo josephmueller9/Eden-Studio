@@ -125,7 +125,12 @@ namespace EdenStudio
         public void Dispose()
         {
             if (instance.valid) instance.Remove();
-            if (groundMesh != null) UnityEngine.Object.Destroy(groundMesh);
+            // Destroy is play-mode only; the editor (EditMode tests, Eden Verify) needs DestroyImmediate
+            if (groundMesh != null)
+            {
+                if (Application.isPlaying) UnityEngine.Object.Destroy(groundMesh);
+                else UnityEngine.Object.DestroyImmediate(groundMesh);
+            }
         }
     }
 }

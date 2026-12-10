@@ -309,6 +309,14 @@ namespace EdenStudio.Editor
             else ctx.report.unchanged++;
         }
 
+        /// <summary>The component, added if missing. Not `GetComponent() ?? AddComponent()`: in the editor a missing
+        /// component is a "fake null" object that only Unity's == operator treats as null, so ?? would keep it.</summary>
+        static T Need<T>(GameObject go) where T : Component
+        {
+            var c = go.GetComponent<T>();
+            return c != null ? c : go.AddComponent<T>();
+        }
+
         static void Mesh(Context ctx, Transform parent, BuildMesh src)
         {
             bool created;
@@ -317,9 +325,9 @@ namespace EdenStudio.Editor
             var go = g.gameObject;
             go.name = src.name + " (" + src.kind + ")";
             string path = ctx.assetFolder + "/Meshes/" + EdenUnity.SafeFileName(src.kind + "-" + src.id) + ".asset";
-            var mf = go.GetComponent<MeshFilter>() ?? go.AddComponent<MeshFilter>();
-            var mr = go.GetComponent<MeshRenderer>() ?? go.AddComponent<MeshRenderer>();
-            var paint = go.GetComponent<EdenPaint>() ?? go.AddComponent<EdenPaint>();
+            var mf = Need<MeshFilter>(go);
+            var mr = Need<MeshRenderer>(go);
+            var paint = Need<EdenPaint>(go);
             paint.role = src.kind;
             paint.color = src.color;
             paint.outline = src.kind == "wall";
@@ -342,7 +350,7 @@ namespace EdenStudio.Editor
             if (g == null) return;
             var go = g.gameObject;
             go.name = e.name;
-            var info = go.GetComponent<EdenEntityInfo>() ?? go.AddComponent<EdenEntityInfo>();
+            var info = Need<EdenEntityInfo>(go);
             bool changed = created || g.contentHash != e.hash;
             info.Apply(e);
             var team = ctx.m.teams.FirstOrDefault(t => t.id == e.team);
@@ -400,7 +408,7 @@ namespace EdenStudio.Editor
             if (g == null) return;
             var go = g.gameObject;
             go.name = p.name + " (" + p.kind + ")";
-            var lr = go.GetComponent<LineRenderer>() ?? go.AddComponent<LineRenderer>();
+            var lr = Need<LineRenderer>(go);
             lr.useWorldSpace = false;
             lr.loop = p.loop;
             var pts = EdenMeshes.Points(p.points, 0.15f);
@@ -409,7 +417,7 @@ namespace EdenStudio.Editor
             lr.widthMultiplier = 0.35f;
             lr.alignment = LineAlignment.View;
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            var paint = go.GetComponent<EdenPaint>() ?? go.AddComponent<EdenPaint>();
+            var paint = Need<EdenPaint>(go);
             var team = ctx.m.teams.FirstOrDefault(t => t.id == p.team);
             paint.role = "path";
             paint.color = team != null ? team.color : "#ffd43b";
@@ -439,13 +447,13 @@ namespace EdenStudio.Editor
             if (g == null) return;
             var go = g.gameObject;
             go.name = z.name + " (zone: " + z.zoneType + ")";
-            var mf = go.GetComponent<MeshFilter>() ?? go.AddComponent<MeshFilter>();
-            var mr = go.GetComponent<MeshRenderer>() ?? go.AddComponent<MeshRenderer>();
+            var mf = Need<MeshFilter>(go);
+            var mr = Need<MeshRenderer>(go);
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             if (z.triangles.Count > 0 && (created || g.contentHash != z.hash || mf.sharedMesh == null))
                 mf.sharedMesh = StoreMesh(ctx.assetFolder + "/Meshes/" + EdenUnity.SafeFileName("zone-" + z.id) + ".asset", EdenMeshes.BuildZone(z));
-            var paint = go.GetComponent<EdenPaint>() ?? go.AddComponent<EdenPaint>();
+            var paint = Need<EdenPaint>(go);
             paint.role = "zone";
             paint.color = ZoneColor(z.zoneType);
             paint.alpha = 0.22f;
@@ -460,7 +468,7 @@ namespace EdenStudio.Editor
             var sun = Element(ctx, parent, "light", "sun", "Sun", out created);
             if (sun != null)
             {
-                var light = sun.GetComponent<Light>() ?? sun.gameObject.AddComponent<Light>();
+                var light = Need<Light>(sun.gameObject);
                 EdenVisuals.ApplySun(light, m.visual);
                 if (created)
                 {
@@ -481,9 +489,9 @@ namespace EdenStudio.Editor
             if (spawn != null) start = EdenUnity.ToWorld(spawn.position);
             if (camG != null)
             {
-                var cam = camG.GetComponent<Camera>() ?? camG.gameObject.AddComponent<Camera>();
+                var cam = Need<Camera>(camG.gameObject);
                 if (camG.GetComponent<AudioListener>() == null && Object.FindObjectsOfType<AudioListener>().Length == 0) camG.gameObject.AddComponent<AudioListener>();
-                var rig = camG.GetComponent<EdenCameraRig>() ?? camG.gameObject.AddComponent<EdenCameraRig>();
+                var rig = Need<EdenCameraRig>(camG.gameObject);
                 rig.Configure(m.player, start);
                 cam.nearClipPlane = 0.3f;
                 cam.farClipPlane = Mathf.Max(500f, (float)Math.Max(m.mapWidth, m.mapHeight) * 4f);
@@ -502,7 +510,7 @@ namespace EdenStudio.Editor
             var gameG = Element(ctx, parent, "game", "game", "Eden Game", out created);
             if (gameG != null)
             {
-                var gameC = gameG.GetComponent<EdenGame>() ?? gameG.gameObject.AddComponent<EdenGame>();
+                var gameC = Need<EdenGame>(gameG.gameObject);
                 if (gameG.GetComponent<EdenHud>() == null) gameG.gameObject.AddComponent<EdenHud>();
                 gameC.manifestAsset = manifestAsset;
                 gameC.mapRoot = root.gameObject;

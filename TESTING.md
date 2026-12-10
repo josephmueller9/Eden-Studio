@@ -14,7 +14,8 @@ npm run unity:check        # Unity bridge: C# simulation parity + compile agains
 npm run unity:verify       # on a computer with Unity: the whole Unity side, inside Unity (see below)
 ```
 
-`npm run unity:check` needs the .NET SDK 8 (`dotnet`) and network access to `api.nuget.org` the first
+`npm run unity:check` needs the .NET SDK 8 or newer (`dotnet`; the parity runner targets `net8.0` and
+rolls forward to a newer runtime) and network access to `api.nuget.org` the first
 time (it downloads Unity reference assemblies from the `unity3d.sdk` NuGet package and NUnit into
 `tools/.unity-check/`, which is git-ignored). `--sim-only` runs only the parity replay; `--compile-only`
 only compiles.
@@ -84,6 +85,8 @@ machine).
 Status terms: **Verified** = an automated test in this repository exercises it end to end.
 **Verified without Unity** = everything Eden Studio does for it is tested, and the Unity side is
 compiled and its logic tested outside Unity, but it has not been run inside a Unity editor (see below).
+**Verified in Unity** = additionally passes `npm run unity:verify` inside a real Unity editor (2022.3.62f3
+on Windows 11, 2026-12-10: EditMode tests 6 of 6, checks 26 of 26; the full table is in `DEVELOPMENT_LOG.md`).
 The developer's real Heroes of Eden map has not been supplied: all map tests use the representative test
 maps in `examples/maps`, and nothing here claims validation against the real map.
 
@@ -103,20 +106,22 @@ maps in `examples/maps`, and nothing here claims validation against the real map
 | 12 | Save, close and reopen without loss | Verified | `mapEditing` step 8, `offline`, `visual`, portable round trip in `foundation.test` |
 | 13 | Edit while Unity is disconnected | Verified | `unity.spec` (live test edits while Unity is away), `offline` |
 | 14 | Reconnect and synchronize safely | Verified (studio and server); Unity side verified with a protocol stand-in | `sync.spec`, `server.test`, `unity.spec` |
-| 15 | Generate a functional Unity scene | Verified without Unity | `unity.spec` (export), compile check, EditMode tests written (`RegenerationIsIdempotent`, …) but not run; `unity:verify` checks it in Unity (written, not yet run) |
-| 16 | Walk with a controllable character | Verified without Unity | C# simulation parity (6458 checks), browser playtest in `journey`/`example.spec`; Unity input not run; `unity:verify` checks it in Unity (written, not yet run) |
-| 17 | Wall collision and navigation | Verified without Unity | parity footprint checks, `sim.test`, `journey`; NavMesh tests written (`NavMeshPathGoesThroughTheGapNotTheWall`, …) but not run; `unity:verify` checks it in Unity (written, not yet run) |
-| 18 | Monster and minion behavior | Verified without Unity | parity scenarios, `sim.test`, `journey`, `example.spec`; `MinionsAndMonstersBehaveOnUnityNavMesh` not run; `unity:verify` checks it in Unity (written, not yet run) |
-| 19 | Change visual settings in a test environment | Verified in the studio; Unity HUD panel not run | `visual.spec` (art playground); Unity: V panel in play mode; `unity:verify` checks it in Unity (written, not yet run) |
-| 20 | Modify and regenerate without duplicates | Verified without Unity | stable ids across regenerations in `unity.spec`; `RegenerationIsIdempotent` and `RegenerationPreservesManualWork` written but not run; `unity:verify` checks it in Unity (written, not yet run) |
-| 21 | Open the generated Unity project independently | Verified without Unity | zip contents in `unity.spec`; opening in Unity not run; `unity:verify` checks it in Unity (written, not yet run) |
+| 15 | Generate a functional Unity scene | Verified in Unity | `unity.spec` (export), compile check; `unity:verify`: generate, map root, unique ids, meshes/colliders, game controller, camera/HUD, light, shaders, saved scene reopens, build settings |
+| 16 | Walk with a controllable character | Verified in Unity (by command; keyboard/mouse by hand not yet) | C# simulation parity (6458 checks), browser playtest in `journey`/`example.spec`; `unity:verify`: character walks on the NavMesh and in play mode after a click command, camera follows. Step D by hand not yet done |
+| 17 | Wall collision and navigation | Verified in Unity | parity footprint checks, `sim.test`, `journey`; `NavMeshPathGoesThroughTheGapNotTheWall`, `SimulationOnUnityNavMeshReachesTheTargetWithoutEnteringWalls` pass; play-mode collision check 0 of 9964 positions inside walls or water |
+| 18 | Monster and minion behavior | Verified in Unity | parity scenarios, `sim.test`, `journey`, `example.spec`; `MinionsAndMonstersBehaveOnUnityNavMesh` passes; `unity:verify`: minions walk their lanes, a monster camp fights back and is defeated |
+| 19 | Change visual settings in a test environment | Verified in the studio and in Unity (by script; V panel by hand not yet) | `visual.spec` (art playground); `unity:verify`: sun intensity and shadows apply live in play mode. The V panel (step D.5) not yet used by hand |
+| 20 | Modify and regenerate without duplicates | Verified in Unity | stable ids across regenerations in `unity.spec`; `RegenerationIsIdempotent` and `RegenerationPreservesManualWork` pass; `unity:verify` regenerates with 0 created/updated/removed and the same object count. Step E by hand not yet done |
+| 21 | Open the generated Unity project independently | Verified in Unity | zip contents in `unity.spec`; `unity:verify` opens the same files in Unity with no Eden Studio running and enters play mode. A standalone player (`--build`, step G) not yet built |
 
 ## Verification that needs a Unity editor
 
-**Blocker:** this development environment cannot run the Unity editor (no Unity installation, no
-display, and Unity's download servers are not reachable from here). The developer's computer could not
-be attached to the cloud development session either: its shared folders are not offered to cloud
-sessions. Everything that does not need the editor is verified above.
+**Status (2026-12-10):** `npm run unity:verify` **passed** on the developer's Windows 11 computer with
+Unity 2022.3.62f3 (EditMode tests 6 of 6, checks 26 of 26). Its first run found two package defects
+(a `?? AddComponent` that never added components in the editor, and `Destroy` called in edit mode),
+both fixed; see `DEVELOPMENT_LOG.md`. Still to do by a person: steps D (play it yourself), E (regenerate
+after manual edits), F (live connection) and G with `--build` (standalone player). Unity 6 has not been
+run (the driver prefers 2022.3; pass `--unity <path>` to use another editor).
 
 ### Quick path: one command (covers B–E and G)
 

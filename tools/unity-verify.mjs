@@ -149,7 +149,7 @@ export function findUnityEditors(env = process.env, platform = process.platform,
 
 export function resolveUnityPath(given, platform = process.platform) {
   if (!given) return '';
-  if (platform === 'darwin' && given.endsWith('.app')) return path.join(given, 'Contents/MacOS/Unity');
+  if (platform === 'darwin' && given.endsWith('.app')) return path.posix.join(given, 'Contents/MacOS/Unity');
   return given;
 }
 
@@ -158,7 +158,9 @@ export function resolveUnityPath(given, platform = process.platform) {
 function runUnity(unity, args, logFile, timeoutMin) {
   log(`\n$ "${unity}" ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
   const started = Date.now();
-  const r = spawnSync(unity, args, { stdio: 'inherit', timeout: timeoutMin * 60_000, windowsHide: true });
+  // A Node script stand-in (the driver's tests) runs through Node: Windows cannot start a script by its shebang.
+  const [cmd, cmdArgs] = /\.(mjs|cjs|js)$/i.test(unity) ? [process.execPath, [unity, ...args]] : [unity, args];
+  const r = spawnSync(cmd, cmdArgs, { stdio: 'inherit', timeout: timeoutMin * 60_000, windowsHide: true });
   const seconds = Math.round((Date.now() - started) / 1000);
   const timedOut = r.error && r.error.code === 'ETIMEDOUT';
   if (r.error && !timedOut) throw new Error(`Could not start Unity (${unity}): ${r.error.message}`);

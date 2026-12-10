@@ -130,16 +130,68 @@ servers are not reachable. The referenced notes repository (`LoC-obsidian`) was 
        in the browser simulation and in the C# smoke test.
   - The source PNGs are unchanged; the import tests still validate the drawing as drawn.
 
+### First run inside Unity: `npm run unity:verify` passes (2026-12-10)
+
+Run on the developer's Windows 11 computer: Unity **2022.3.62f3** (installed through Unity Hub 4.0.3;
+the 2022.3.62f1 the export targets carries a security alert in Unity Hub, so the newest 2022.3 patch was
+used), Node 22.24.0, .NET SDK 11.0.100, Direct3D 11.
+
+- **First run: failed** (1 of 6 EditMode tests, 1 of 3 checks). Two real defects in the Unity package,
+  neither visible to the compile check:
+  1. **Scene generation threw `MissingComponentException`** ("no 'MeshFilter' attached to Ground").
+     `EdenSceneGenerator` used `go.GetComponent<T>() ?? go.AddComponent<T>()` in 13 places. In the
+     editor a missing component is a "fake null" object that only Unity's `==` treats as null; C#'s `??`
+     does not, so the component was never added. Replaced by a `Need<T>(go)` helper that uses `!= null`.
+  2. **`EdenNavMeshNavigator.Dispose` called `Object.Destroy`**, which Unity refuses outside play mode
+     ("Destroy may not be called from edit mode"); 3 NavMesh EditMode tests failed on the logged error.
+     It now uses `DestroyImmediate` in edit mode and `Destroy` in play mode.
+- **Windows portability fixes in the tooling** (these had only run on Linux/macOS before):
+  - `unity-verify` driver tests: the macOS `.app` path was joined with the host's `path` (backslashes on
+    Windows), now `path.posix`; the Node stand-in for Unity could not be started by its shebang on
+    Windows (`EFTYPE`), so the driver now starts a `.mjs`/`.js` stand-in through Node itself.
+  - `unity:check`: spawned `npx`, a `.cmd` shim that `spawnSync` cannot start on Windows (`ENOENT`); it
+    now runs `node_modules/typescript/bin/tsc` and the meta generator through `process.execPath`. The
+    parity runner targets `net8.0`; it now sets `RollForward=Major`, so a machine with only a newer
+    .NET runtime (here .NET 10/11) can run it.
+- **Second run: PASSED.** EditMode tests 6 of 6; generation, NavMesh simulation and play mode 26 of 26:
+
+| | Map | Check | Detail |
+|---|---|---|---|
+| PASS | Twin lanes | manifest | format eden-build v1, 21 entities, 13 meshes, 5 walkable rings |
+| PASS | Twin lanes | generate | 40 created, 0 updated, 0 unchanged, 0 removed in 0.43 s |
+| PASS | Twin lanes | map root | 1 root object for map id map_cza18fml02 |
+| PASS | Twin lanes | stable ids are unique | 66 generated objects, no duplicated id |
+| PASS | Twin lanes | every entity generated once | 21 entities |
+| PASS | Twin lanes | meshes and colliders | 13 meshes, 5 with colliders |
+| PASS | Twin lanes | game controller | Eden Game uses Assets/EdenStudio/Data/twin-lanes-8fml02.eden-build.json, navigation UnityNavMesh |
+| PASS | Twin lanes | camera and HUD | 1 camera rig, 1 camera, 1 HUD |
+| PASS | Twin lanes | sun light | 1 generated light |
+| PASS | Twin lanes | materials and shaders | 59 renderers |
+| PASS | Twin lanes | regenerate without duplicates | 0 created, 0 updated, 39 unchanged, 0 removed; objects 110 → 110, generated markers 66 → 66 |
+| PASS | Twin lanes | saved scene reopens | 110 objects after reopening |
+| PASS | Twin lanes | scene in build settings | listed and enabled |
+| PASS | Twin lanes | Unity NavMesh | built from 5 walkable rings |
+| PASS | Twin lanes | character walks | (108.1, 12.1) → (80.0, 40.0), 39.6 m: came within 0.0 m (Unity NavMesh) |
+| PASS | Twin lanes | no unit inside walls or water | 13764 unit positions over 60 s (Unity NavMesh) |
+| PASS | Twin lanes | minions spawn and walk their lanes | up to 10 minions at once, furthest walked 59.1 m |
+| PASS | Twin lanes | monster fights back | Monster camp 3 defeated; idle, chasing, dead; character hp 600 → 502 |
+| PASS | scene | play mode starts | Unity NavMesh navigation, 17 units |
+| PASS | scene | Unity NavMesh in play mode | the character walks on the Unity NavMesh |
+| PASS | scene | play mode runs | 45.0 s of game time in 11.3 s |
+| PASS | scene | character walks (play mode) | clicked (80.0, 40.0), 39.6 m away: came within 0.0 m |
+| PASS | scene | collision check (play mode) | 9964 unit positions, 0 inside walls or water |
+| PASS | scene | units are visible | 26 unit views for 26 living units (9 minions, 4 monsters) |
+| PASS | scene | camera follows the character | following Player [u1] |
+| PASS | scene | visual settings apply live | sun intensity 1.10 → 0.30, shadows None |
+
+- **Not yet done by a person:** `TESTING.md` steps D (play it yourself) and F (live connection);
+  `--build` (standalone player) was not run. Unity 6 (6000.6.12f1 is also installed here) was not run:
+  the driver prefers 2022.3.
+
 ## Blockers
 
-- **Unity editor not available.** Not installable or runnable in this environment. Mitigation: the
-  package compiles against Unity reference assemblies with 0 warnings, its simulation is verified
-  identical to the studio's (6458 checks), its EditMode tests are written and compiled, and the export
-  and live protocol are tested from the studio side with a stand-in client. Remaining: run
-  `npm run unity:verify` on a computer with Unity (`TESTING.md` › "Quick path"), then steps D and F by
-  hand, and record the results here. Attaching the developer's computer to the cloud session failed:
-  its Remote Control folders are not offered to cloud sessions (app version or the setting that lets
-  cloud sessions run commands).
+- ~~**Unity editor not available.**~~ Resolved 2026-12-10: `npm run unity:verify` passes in Unity
+  2022.3.62f3 on the developer's computer (above). Remaining by hand: `TESTING.md` steps D and F.
 - **Heroes of Eden map not supplied.** Acceptance uses `examples/maps/moba-clean.png` and
   `moba-handdrawn.png`. No claim of validation against the real map is made.
 - **No physical phone.** The phone layout is tested in an emulated Pixel 7 (touch events, viewport).
@@ -149,10 +201,12 @@ servers are not reachable. The referenced notes repository (`LoC-obsidian`) was 
 None so far. Two places where technical reality shaped the choice closest to the rule:
 - Section 3.13 asks for a desktop application: delivered as an installable PWA rather than a native
   wrapper (same code, offline capable); native packaging stays on the roadmap.
-- Rule 5 (repeatable Unity generation) is guaranteed by stable ids and tested by EditMode tests that
-  could not be run here; until they run in Unity this is "verified without Unity".
+- Rule 5 (repeatable Unity generation) is guaranteed by stable ids and tested by EditMode tests
+  (`RegenerationIsIdempotent`, `RegenerationPreservesManualWork`), which now pass inside Unity 2022.3.
 
 ## Latest results (2026-12-10)
+
+All on Windows 11, Node 22.24.0, .NET SDK 11.0.100, Unity 2022.3.62f3:
 
 | Check | Result |
 | --- | --- |
@@ -160,5 +214,5 @@ None so far. Two places where technical reality shaped the choice closest to the
 | `npm test` | 15 files, 94 tests passed |
 | `npm run test:e2e` | 10 passed (9 desktop at 1440×900, 1 phone as Pixel 7) |
 | `npm run unity:check` | 6458 parity and smoke-test checks, 0 failures; Runtime, Editor and EditMode tests compile with 0 warnings, 0 errors; component/file names and `.meta` files OK |
-| `npm run unity:verify` (here, no Unity) | writes the Unity project (79 bridge files, 1 map), reports Unity not found; driver tests pass with a stand-in executable |
-| Unity editor (EditMode tests, `EdenVerify`, play mode) | not run: Unity unavailable here |
+| `npm run unity:verify` | **PASSED** in Unity 2022.3.62f3: EditMode tests 6 of 6, generation/NavMesh/play-mode checks 26 of 26 |
+| Unity by hand (`TESTING.md` D, F) | not yet done |
