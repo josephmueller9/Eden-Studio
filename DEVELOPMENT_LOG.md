@@ -184,9 +184,23 @@ used), Node 22.24.0, .NET SDK 11.0.100, Direct3D 11.
 | PASS | scene | camera follows the character | following Player [u1] |
 | PASS | scene | visual settings apply live | sun intensity 1.10 → 0.30, shadows None |
 
-- **Not yet done by a person:** `TESTING.md` steps D (play it yourself) and F (live connection);
-  `--build` (standalone player) was not run. Unity 6 (6000.6.12f1 is also installed here) was not run:
-  the driver prefers 2022.3.
+- **Not yet done by a person:** `TESTING.md` steps D (play it yourself), E (regenerate after editing by
+  hand) and F (live connection).
+
+### Standalone player and Unity 6 (2026-12-10)
+
+- `npm run unity:verify -- --build` **passes in Unity 2022.3.62f3**: EditMode 6 of 6, checks 27 of 27
+  (the 26 above plus `player build`: StandaloneWindows64, 67.5 MB, 0 errors, 4 warnings, 11 s).
+- `npm run unity:verify -- --build --unity "C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Unity.exe"`
+  **passes in Unity 6000.6.12f1** (Direct3D11): EditMode 6 of 6, checks 27 of 27, with the same numbers
+  for generation, regeneration, NavMesh and play mode; player 92.4 MB, 0 errors, 6 warnings, 22 s. No code
+  change was needed for Unity 6.
+- The Unity 6 player (`moba-example.exe`) was launched windowed for 20 s with no Eden Studio running: it
+  stayed up, its log has no exceptions or errors, and it logged
+  `[Eden Studio] Playing "Twin lanes" with Unity NavMesh navigation (17 units at start)`. Nobody played
+  it by hand: that remains step D/G for a person.
+- Unity 6 logs `.unity-verify is not a valid directory name` twice while opening the project, because
+  the folder name starts with a dot. It is harmless (every check passes), so the folder was not renamed.
 
 ### Review of the first Unity run; guard against the fake-null defect (2026-12-10)
 
@@ -202,11 +216,16 @@ Reviewed commit 4e77026 (the run above) in the cloud session. Follow-ups:
 - Results here (Linux): typecheck clean; `npm test` 15 files, 94 tests; `test:e2e` 10 passed;
   `unity:check` 6458 checks, 0 failures. Rerun `npm run unity:verify` on a computer with Unity to
   confirm in the editor (the changes do not touch generation or play code paths).
+- **Confirmed in the editor (Windows, after rebasing onto this commit):** typecheck clean; `npm test` 94;
+  `test:e2e` 10; `unity:check` 6458 checks, 0 failures, "No ?? or ?. on Unity objects";
+  `npm run unity:verify -- --build` passes in Unity 2022.3.62f3 and Unity 6000.6.12f1 (EditMode 6 of 6,
+  checks 27 of 27 in each).
 
 ## Blockers
 
 - ~~**Unity editor not available.**~~ Resolved 2026-12-10: `npm run unity:verify` passes in Unity
-  2022.3.62f3 on the developer's computer (above). Remaining by hand: `TESTING.md` steps D and F.
+  2022.3.62f3 and Unity 6000.6.12f1, standalone player included, on the developer's computer (above).
+  Remaining by hand: `TESTING.md` steps D, E and F.
 - **Heroes of Eden map not supplied.** Acceptance uses `examples/maps/moba-clean.png` and
   `moba-handdrawn.png`. No claim of validation against the real map is made.
 - **No physical phone.** The phone layout is tested in an emulated Pixel 7 (touch events, viewport).
@@ -234,5 +253,6 @@ All on Windows 11, Node 22.24.0, .NET SDK 11.0.100, Unity 2022.3.62f3:
 | `npm test` | 15 files, 94 tests passed |
 | `npm run test:e2e` | 10 passed (9 desktop at 1440×900, 1 phone as Pixel 7) |
 | `npm run unity:check` | 6458 parity and smoke-test checks, 0 failures; Runtime, Editor and EditMode tests compile with 0 warnings, 0 errors; component/file names and `.meta` files OK |
-| `npm run unity:verify` | **PASSED** in Unity 2022.3.62f3: EditMode tests 6 of 6, generation/NavMesh/play-mode checks 26 of 26 |
-| Unity by hand (`TESTING.md` D, F) | not yet done |
+| `npm run unity:verify -- --build` | **PASSED** in Unity 2022.3.62f3 and in Unity 6000.6.12f1: EditMode tests 6 of 6, generation/NavMesh/play-mode/player-build checks 27 of 27 |
+| Standalone player (Unity 6 build) | starts on its own and runs the game for 20 s with no errors in its log |
+| Unity by hand (`TESTING.md` D, E, F) | not yet done |

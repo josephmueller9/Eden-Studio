@@ -114,16 +114,17 @@ maps in `examples/maps`, and nothing here claims validation against the real map
 | 18 | Monster and minion behavior | Verified in Unity | parity scenarios, `sim.test`, `journey`, `example.spec`; `MinionsAndMonstersBehaveOnUnityNavMesh` passes; `unity:verify`: minions walk their lanes, a monster camp fights back and is defeated |
 | 19 | Change visual settings in a test environment | Verified in the studio and in Unity (by script; V panel by hand not yet) | `visual.spec` (art playground); `unity:verify`: sun intensity and shadows apply live in play mode. The V panel (step D.5) not yet used by hand |
 | 20 | Modify and regenerate without duplicates | Verified in Unity | stable ids across regenerations in `unity.spec`; `RegenerationIsIdempotent` and `RegenerationPreservesManualWork` pass; `unity:verify` regenerates with 0 created/updated/removed and the same object count. Step E by hand not yet done |
-| 21 | Open the generated Unity project independently | Verified in Unity | zip contents in `unity.spec`; `unity:verify` opens the same files in Unity with no Eden Studio running and enters play mode. A standalone player (`--build`, step G) not yet built |
+| 21 | Open the generated Unity project independently | Verified in Unity | zip contents in `unity.spec`; `unity:verify` opens the same files in Unity with no Eden Studio running and enters play mode; `--build` builds a standalone Windows player in Unity 2022.3 and Unity 6, and the player starts and runs the game on its own. Playing it by hand (step G) not yet done |
 
 ## Verification that needs a Unity editor
 
 **Status (2026-12-10):** `npm run unity:verify` **passed** on the developer's Windows 11 computer with
-Unity 2022.3.62f3 (EditMode tests 6 of 6, checks 26 of 26). Its first run found two package defects
-(a `?? AddComponent` that never added components in the editor, and `Destroy` called in edit mode),
-both fixed; see `DEVELOPMENT_LOG.md`. Still to do by a person: steps D (play it yourself), E (regenerate
-after manual edits), F (live connection) and G with `--build` (standalone player). Unity 6 has not been
-run (the driver prefers 2022.3; pass `--unity <path>` to use another editor).
+Unity 2022.3.62f3 and with Unity 6000.6.12f1, both with `--build` (EditMode tests 6 of 6, checks 27 of
+27 in each, standalone Windows player built). The Unity 6 player was started on its own and ran the game
+for 20 s with no errors in its log. The first run found two package defects (a `?? AddComponent` that
+never added components in the editor, and `Destroy` called in edit mode), both fixed; see
+`DEVELOPMENT_LOG.md`. Still to do by a person: steps D (play it yourself), E (regenerate after manual
+edits), F (live connection) and the hands-on part of G (play the built player).
 
 ### Quick path: one command (covers B–E and G)
 
