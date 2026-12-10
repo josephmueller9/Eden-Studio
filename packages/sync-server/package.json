@@ -1,0 +1,16 @@
+{
+  "name": "@eden/sync-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Eden Studio local sync server: stores project revisions, serves build manifests to the Unity bridge, relays playtest commands.",
+  "bin": { "eden-sync": "dist/cli.js" },
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@eden/core": "0.1.0"
+  }
+}

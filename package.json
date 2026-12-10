@@ -1,0 +1,31 @@
+{
+  "name": "eden-studio",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Eden Studio: a guided, low-code game development platform (Unity first).",
+  "license": "UNLICENSED",
+  "type": "module",
+  "workspaces": [
+    "packages/core",
+    "packages/sync-server",
+    "apps/studio"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @eden/studio",
+    "build": "npm run build -w @eden/core && npm run build -w @eden/studio && npm run build -w @eden/sync-server",
+    "start": "node packages/sync-server/dist/cli.js --static apps/studio/dist",
+    "typecheck": "tsc -p packages/core && tsc -p packages/sync-server --noEmit && tsc -p apps/studio --noEmit",
+    "test": "vitest run",
+    "test:e2e": "npm run build && playwright test -c apps/studio/playwright.config.ts",
+    "unity:meta": "node tools/generate-unity-meta.mjs",
+    "unity:check": "node tools/unity-compile-check.mjs",
+    "maps:generate": "node tools/generate-test-maps.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.10.0",
+    "pngjs": "^7.0.0",
+    "typescript": "5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

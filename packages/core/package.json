@@ -1,0 +1,23 @@
+{
+  "name": "@eden/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Engine-independent Eden Studio project model, geometry, import, symmetry, rules, validation and build pipeline.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "dependencies": {
+    "clipper-lib": "^6.4.2",
+    "earcut": "^3.2.4",
+    "immer": "^11.2.14"
+  }
+}
