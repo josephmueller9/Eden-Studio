@@ -374,6 +374,21 @@ material are deleted afterwards. The copy is taken out of the build settings, an
 the EditMode test `RegenerationPreservesManualWork` checks in memory. It compiles against the Unity
 reference assemblies (`unity:check`, 0 warnings); it has not run inside Unity yet.
 
+### First real-phone test (iPhone, hosted copy) — two fixes (2026-12-10)
+
+The developer opened the hosted copy on an iPhone and reported two problems:
+- **The header sat under the status bar** and could not be seen or tapped. The page asks iOS to draw
+  under the status bar (`viewport-fit=cover`, `black-translucent`) but did not keep its content clear of
+  it. The header, the bottom navigation, the phone menu, the inspector sheet and dialogs now add the safe
+  areas (`env(safe-area-inset-*)`, through `--top-h` / `--bottom-h`), and dialogs size to `100dvh`
+  (falling back to `92vh`) so they fit between the status bar and the home indicator. Checked in an
+  emulated iPhone 14 with a simulated 47 px status bar: the header starts below it.
+- **Step 3 (Check) of Smart Map Import seemed to have no way to finish.** "Next: preview" stays
+  disabled until every question is answered, sat at the very bottom of a long dialog, and did not say
+  why. Back/Next of every import step now stay pinned at the bottom of the dialog, and a disabled Next
+  says what is left ("Answer the 3 items above to continue", "Pick a meaning for 2 more color(s)
+  first"). `importDrawing.spec` checks the message appears and goes away once everything is answered.
+
 
 - ~~**Unity editor not available.**~~ Resolved 2026-12-10: `npm run unity:verify` passes in Unity
   2022.3.62f3 and Unity 6000.6.12f1, standalone player included, on the developer's computer (above).
@@ -382,9 +397,10 @@ reference assemblies (`unity:check`, 0 warnings); it has not run inside Unity ye
 - ~~**Heroes of Eden map not supplied.**~~ Supplied 2026-12-10. The acceptance test is
   `heroes-acceptance.test`. The image is kept out of the public repository
   (`examples/maps/private/`, git-ignored) until the developer says it may be published.
-- **No physical phone test yet.** The phone layout is tested in an emulated Pixel 7 (touch events,
-  viewport). The hosted copy (https://josephmueller9.github.io/Eden-Studio/) makes a real-phone check one
-  link away; it is waiting on the developer.
+- **Real-phone test in progress.** The phone layout is tested in an emulated Pixel 7 (touch events,
+  viewport). The developer is now testing the hosted copy (https://josephmueller9.github.io/Eden-Studio/)
+  on an iPhone; the first two problems found (header under the status bar, step 3 of the import) are
+  fixed above. Not yet finished.
 
 ## Constitution conflicts
 

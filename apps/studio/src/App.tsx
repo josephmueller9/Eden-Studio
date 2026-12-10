@@ -34,7 +34,7 @@ export function App() {
   const route = useRoute();
   if (route.page === 'project' && route.projectId) return <ProjectShell projectId={route.projectId} section={route.section} rest={route.rest} />;
   return (
-    <div className="app" style={{ gridTemplateRows: 'var(--header-h) 1fr' }}>
+    <div className="app" style={{ gridTemplateRows: 'var(--top-h) 1fr' }}>
       <header className="header">
         <img className="logo" src="./icon.svg" alt="" />
         <div className="title">Eden Studio</div>

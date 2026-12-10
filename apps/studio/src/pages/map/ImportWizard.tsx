@@ -468,7 +468,7 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
                     />
                   ))}
                 </div>
-                <div className="row">
+                <div className="row wizard-actions">
                   <button className="btn" onClick={() => setStep('upload')}>
                     Back
                   </button>
@@ -476,6 +476,11 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
                   <button className="btn primary" disabled={analysis.clusters.some((c) => !assign.colors[c.id])} onClick={() => setStep('check')} data-testid="import-to-check">
                     Next: check uncertain spots
                   </button>
+                  {analysis.clusters.some((c) => !assign.colors[c.id]) && (
+                    <span className="why small muted">
+                      Pick a meaning for {analysis.clusters.filter((c) => !assign.colors[c.id]).length} more color(s) first.
+                    </span>
+                  )}
                 </div>
               </>
             )}
@@ -518,7 +523,7 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
                     </label>
                   </div>
                 )}
-                <div className="row">
+                <div className="row wizard-actions">
                   <button className="btn" onClick={() => setStep('check')}>
                     Back
                   </button>
@@ -1254,7 +1259,7 @@ function CheckStep({
       <div className="small muted">
         {categories.length} categories · {analysis.regions.length} regions detected
       </div>
-      <div className="row">
+      <div className="row wizard-actions">
         <button className="btn" onClick={onBack}>
           Back
         </button>
@@ -1262,6 +1267,11 @@ function CheckStep({
         <button className="btn primary" disabled={ambiguities.length > 0 || busy} onClick={onNext} data-testid="import-to-preview">
           Next: preview
         </button>
+        {ambiguities.length > 0 && (
+          <span className="why small muted" data-testid="import-check-left">
+            Answer the {ambiguities.length} item{ambiguities.length > 1 ? 's' : ''} above to continue.
+          </span>
+        )}
       </div>
     </div>
   );

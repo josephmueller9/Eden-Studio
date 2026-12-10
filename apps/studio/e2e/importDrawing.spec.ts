@@ -48,6 +48,7 @@ test('import a map drawn on a page: crop, boundary lines, emblem and outlined ma
   await expect(check.getByTestId('answer-inside-marker')).toHaveCount(5); // the emblem's label
   await expect(check.getByTestId('answer-marker-outline')).toHaveCount(4); // rings around the turret dots
   await expect(page.getByTestId('import-to-preview')).toBeDisabled();
+  await expect(page.getByTestId('import-check-left')).toContainText('to continue'); // says why Next is not ready
   await page.getByTestId('merge-all-inside').click();
   await page.getByTestId('merge-all-rings').click();
   if (await page.getByTestId('merge-all-small').count()) await page.getByTestId('merge-all-small').click();
@@ -56,6 +57,7 @@ test('import a map drawn on a page: crop, boundary lines, emblem and outlined ma
     if (await b.count()) await b.click();
   }
   await expect(check.locator('.listrow')).toHaveCount(0);
+  await expect(page.getByTestId('import-check-left')).toHaveCount(0);
   await page.getByTestId('import-to-preview').click();
   await expect(page.getByTestId('import-preview-step')).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: 'test-results/page-import-preview.png' });
