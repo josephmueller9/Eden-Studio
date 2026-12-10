@@ -61,19 +61,27 @@ namespace EdenStudio.Editor
         public static string LastCommand { get; private set; }
         public static bool Busy { get; private set; }
 
+        /// <summary>Raised after a command ran and its result was sent to the server (reported = the server took it).</summary>
+        public static event Action<RemoteCommand, bool, string, bool> CommandCompleted;
+
         static double nextBeat;
         static UnityWebRequest inFlight;
         static readonly Queue<RemoteCommand> queue = new Queue<RemoteCommand>();
 
+        // a connection for this editor session only (Eden Verify): the saved connection is left untouched
+        static bool sessionOnly;
+        static string sessionUrl = "";
+        static string sessionToken = "";
+
         public static string ServerUrl
         {
-            get { return EditorPrefs.GetString(UrlKey, "http://localhost:8787"); }
+            get { return sessionOnly ? sessionUrl : EditorPrefs.GetString(UrlKey, "http://localhost:8787"); }
             set { EditorPrefs.SetString(UrlKey, (value ?? "").Trim().TrimEnd('/')); }
         }
 
         public static string Token
         {
-            get { return EditorPrefs.GetString(TokenKey, ""); }
+            get { return sessionOnly ? sessionToken : EditorPrefs.GetString(TokenKey, ""); }
             set { EditorPrefs.SetString(TokenKey, (value ?? "").Trim()); }
         }
 
@@ -97,18 +105,56 @@ namespace EdenStudio.Editor
         /// <summary>Reads a "#/connect/&lt;token&gt;" link or a plain server address.</summary>
         public static bool ApplyConnectLink(string link)
         {
+            string url, token;
+            if (!ParseConnectLink(link, out url, out token)) return false;
+            ServerUrl = url;
+            Token = token;
+            return true;
+        }
+
+        public static bool ParseConnectLink(string link, out string url, out string token)
+        {
+            url = token = "";
             if (string.IsNullOrEmpty(link)) return false;
             link = link.Trim();
             int i = link.IndexOf("#/connect/", StringComparison.Ordinal);
             if (i < 0) return false;
-            ServerUrl = link.Substring(0, i).TrimEnd('/');
-            Token = Uri.UnescapeDataString(link.Substring(i + "#/connect/".Length));
+            url = link.Substring(0, i).Trim().TrimEnd('/');
+            token = Uri.UnescapeDataString(link.Substring(i + "#/connect/".Length)).Trim();
+            return url.Length > 0;
+        }
+
+        /// <summary>Connects with a link for this editor session only, without changing the saved connection.</summary>
+        public static bool ConnectForSession(string link)
+        {
+            string url, token;
+            if (!ParseConnectLink(link, out url, out token)) return false;
+            sessionUrl = url;
+            sessionToken = token;
+            sessionOnly = true;
+            queue.Clear();
+            LastContact = default(DateTime);
+            Status = "Connecting…";
+            nextBeat = 0;
             return true;
+        }
+
+        /// <summary>Ends a session-only connection; the saved connection applies again.</summary>
+        public static void EndSession()
+        {
+            if (!sessionOnly) return;
+            sessionOnly = false;
+            sessionUrl = sessionToken = "";
+            queue.Clear();
+            Status = Enabled ? "Connecting…" : "Disconnected";
+            nextBeat = 0;
         }
 
         static void Tick()
         {
-            if (!Enabled || inFlight != null) return;
+            // in batch mode (command-line runs such as Eden Verify) only a session connection is used, never the saved one
+            bool active = sessionOnly || (Enabled && !Application.isBatchMode);
+            if (!active || inFlight != null) return;
             if (queue.Count > 0 && !Busy)
             {
                 Execute(queue.Dequeue());
@@ -138,8 +184,22 @@ namespace EdenStudio.Editor
             }
             if (!string.IsNullOrEmpty(Token)) req.SetRequestHeader("Authorization", "Bearer " + Token);
             req.timeout = 30;
+            UnityWebRequestAsyncOperation op;
+            try
+            {
+                op = req.SendWebRequest();
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Unity refuses plain http:// to other computers unless the project allows it (localhost is always allowed)
+                req.Dispose();
+                LastError = ex.Message + ". Unity only allows http:// to this computer (localhost). If Eden Studio's server runs on another computer, " +
+                            "set Edit > Project Settings > Player > Other Settings > Allow downloads over HTTP to \"Allowed in development builds\".";
+                Status = "Not connected (" + LastError + ")";
+                done(false, "");
+                return;
+            }
             inFlight = req;
-            var op = req.SendWebRequest();
             op.completed += _ =>
             {
                 inFlight = null;
@@ -215,6 +275,17 @@ namespace EdenStudio.Editor
             var body = JsonUtility.ToJson(new CommandResult { ok = ok, message = message, report = report });
             Send("POST", "/api/unity/commands/" + Uri.EscapeDataString(c.id) + "/result", body, (sent, _) =>
             {
+                if (CommandCompleted != null)
+                {
+                    try
+                    {
+                        CommandCompleted(c, ok, message, sent);
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogException(ex);
+                    }
+                }
                 if (after != null) after();
             });
         }

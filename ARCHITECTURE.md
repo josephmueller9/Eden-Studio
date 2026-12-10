@@ -163,12 +163,14 @@ In Unity, `EdenGame` runs the C# simulation on a Unity NavMesh built at play tim
 - `Runtime/Unity`: `EdenGame` (play), `EdenHud` (IMGUI HUD, visual settings panel), `EdenCameraRig`,
   `EdenVisuals` (materials, lighting, fog; toon/flat/outline shaders in `Resources/EdenStudio`),
   `EdenPlaceholders`, `EdenMeshes`, `EdenGenerated` (stable id, kind, content hash, recorded generated
-  transform, lock), `EdenEntityInfo`, `EdenPaint`, `EdenUnitView`, `EdenNavMeshNavigator`.
+  transform, lock), `EdenEntityInfo`, `EdenPaint`, `EdenUnitView`, `EdenNavMeshNavigator`,
+  `EdenPlayerCheck` (self-check of a built player, active only with `-edenPlayerCheck <file>`).
 - `Editor`: `EdenSceneGenerator` (idempotent generation and report), `EdenAutoSetup` (generates the
   scenes listed in `eden-autogenerate.json` on first open), `EdenBridgeConnection` (polls the sync
-  server; three fixed commands: generate, play, stop), `EdenBridgeWindow`, `EdenMenu`, `EdenVerify`
-  (end-to-end check inside Unity: generate, structure, regenerate, NavMesh simulation, optional player
-  build, play mode; `-executeMethod EdenStudio.Editor.EdenVerify.Run` or Eden Studio › Verify Project;
+  server; three fixed commands: generate, play, stop; a session-only connection for Eden Verify that
+  leaves the saved one untouched; in batch mode only a session connection is used), `EdenBridgeWindow`, `EdenMenu`, `EdenVerify`
+  (end-to-end check inside Unity: generate, structure, regenerate, NavMesh simulation, player build,
+  live connection to a sync server, play mode; `-executeMethod EdenStudio.Editor.EdenVerify.Run` or Eden Studio › Verify Project;
   driven by `npm run unity:verify`).
 - `Tests/Editor`: NUnit EditMode tests (manifest reading, idempotent regeneration, preservation of
   manual work, NavMesh paths, simulation on the NavMesh, minions and monsters).

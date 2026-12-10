@@ -8,22 +8,29 @@
 //  1. writes a Unity project from an Eden project file (.eden.json), exactly like the studio's
 //     "Download Unity project" (same code: unityProjectFiles in @eden/core);
 //  2. runs the bridge's EditMode tests in Unity (-runTests) and reads the NUnit results;
-//  3. runs EdenStudio.Editor.EdenVerify.Run in Unity: generates every scene, checks the generated objects,
-//     regenerates (no duplicates), runs the simulation on the Unity NavMesh, optionally builds a standalone
-//     player (--build), then enters play mode, walks the character and watches the collision check;
-//  4. prints a summary and writes it to <out>/unity-verify-summary.md. Exit code 0 only when everything passed.
+//  3. while Unity is closed, starts an Eden sync server (as `npm start` does), syncs the project, edits the map
+//     and presses "Generate": the command waits for Unity (live connection, TESTING.md step F);
+//  4. runs EdenStudio.Editor.EdenVerify.Run in Unity: generates every scene, checks the generated objects,
+//     regenerates (no duplicates), runs the simulation on the Unity NavMesh, builds a standalone player,
+//     connects to the sync server (for that run only), runs the waiting command and checks the scene shows the
+//     edit, then enters play mode, walks the character and watches the collision check;
+//  5. stops the sync server and starts the built player on its own (TESTING.md step G): it plays the scene,
+//     walks the character and reports back;
+//  6. prints a summary and writes it to <out>/unity-verify-summary.md. Exit code 0 only when everything passed.
 //
 // Options:
 //   --project <file>   Eden project file (default: examples/projects/moba-example.eden.json)
 //   --out <dir>        working folder (default: tools/.unity-verify); the Unity project goes in <out>/<name>-Unity
 //   --unity <path>     Unity editor executable or Unity.app (default: $UNITY_PATH, then Unity Hub's folders)
 //   --write-only       only write the Unity project (no Unity needed)
-//   --build            also build a standalone player for this computer
+//   --skip-build       do not build and run a standalone player
+//   --skip-live        do not check the live connection
 //   --skip-tests       skip the EditMode tests
 //   --skip-play        skip the play-mode check
 //   --nographics       run Unity without a graphics device (shader support is then not checked)
 //   --timeout <min>    per Unity run (default 40)
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,7 +40,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PKG = path.join(ROOT, 'unity/com.edenstudio.bridge');
 
 export function parseArgs(argv) {
-  const o = { project: path.join(ROOT, 'examples/projects/moba-example.eden.json'), out: path.join(ROOT, 'tools/.unity-verify'), unity: process.env.UNITY_PATH || '', writeOnly: false, build: false, skipTests: false, skipPlay: false, nographics: false, timeoutMin: 40 };
+  const o = { project: path.join(ROOT, 'examples/projects/moba-example.eden.json'), out: path.join(ROOT, 'tools/.unity-verify'), unity: process.env.UNITY_PATH || '', writeOnly: false, build: true, live: true, skipTests: false, skipPlay: false, nographics: false, timeoutMin: 40 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -45,7 +52,9 @@ export function parseArgs(argv) {
     else if (a === '--out') o.out = path.resolve(next());
     else if (a === '--unity') o.unity = next();
     else if (a === '--write-only') o.writeOnly = true;
-    else if (a === '--build') o.build = true;
+    else if (a === '--build') o.build = true; // the default; kept so older instructions still work
+    else if (a === '--skip-build') o.build = false;
+    else if (a === '--skip-live') o.live = false;
     else if (a === '--skip-tests') o.skipTests = true;
     else if (a === '--skip-play') o.skipPlay = true;
     else if (a === '--nographics') o.nographics = true;
@@ -62,11 +71,21 @@ function log(s = '') {
 
 // ---------------------------------------------------------------- 1. the Unity project
 
+/** Builds a workspace package with TypeScript (through Node itself: `npx` is a .cmd shim on Windows). */
+function buildPackage(dir) {
+  const tsc = path.join(ROOT, 'node_modules/typescript/bin/tsc');
+  const r = spawnSync(process.execPath, [tsc, '-p', dir], { cwd: ROOT, stdio: 'inherit' });
+  if (r.status !== 0) throw new Error(`${dir} does not build (tsc -p ${dir}). Run npm install first.`);
+}
+
 async function loadCore() {
-  const dist = path.join(ROOT, 'packages/core/dist/index.js');
-  const r = spawnSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['tsc', '-p', 'packages/core'], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' });
-  if (r.status !== 0) throw new Error('The TypeScript core does not build (npx tsc -p packages/core). Run npm install first.');
-  return import(pathToFileURL(dist).href);
+  buildPackage('packages/core');
+  return import(pathToFileURL(path.join(ROOT, 'packages/core/dist/index.js')).href);
+}
+
+async function loadSyncServer() {
+  buildPackage('packages/sync-server');
+  return (await import(pathToFileURL(path.join(ROOT, 'packages/sync-server/dist/server.js')).href)).SyncServer;
 }
 
 function readPackageFiles() {
@@ -155,17 +174,146 @@ export function resolveUnityPath(given, platform = process.platform) {
 
 // ---------------------------------------------------------------- 3. running Unity
 
-function runUnity(unity, args, logFile, timeoutMin) {
-  log(`\n$ "${unity}" ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
+/**
+ * Runs Unity (or a built player) and waits for it without blocking this process, so the sync server running here
+ * can answer it meanwhile.
+ */
+function runUnity(exe, args, logFile, timeoutMin, what = 'Unity') {
+  log(`\n$ "${exe}" ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
   const started = Date.now();
   // A Node script stand-in (the driver's tests) runs through Node: Windows cannot start a script by its shebang.
-  const [cmd, cmdArgs] = /\.(mjs|cjs|js)$/i.test(unity) ? [process.execPath, [unity, ...args]] : [unity, args];
-  const r = spawnSync(cmd, cmdArgs, { stdio: 'inherit', timeout: timeoutMin * 60_000, windowsHide: true });
-  const seconds = Math.round((Date.now() - started) / 1000);
-  const timedOut = r.error && r.error.code === 'ETIMEDOUT';
-  if (r.error && !timedOut) throw new Error(`Could not start Unity (${unity}): ${r.error.message}`);
-  const text = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
-  return { status: timedOut ? null : r.status, timedOut, seconds, log: text };
+  const [cmd, cmdArgs] = /\.(mjs|cjs|js)$/i.test(exe) ? [process.execPath, [exe, ...args]] : [exe, args];
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timedOut = false;
+    const child = spawn(cmd, cmdArgs, { stdio: 'inherit', windowsHide: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeoutMin * 60_000);
+    child.once('error', (e) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      reject(new Error(`Could not start ${what} (${exe}): ${e.message}`));
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      const text = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
+      resolve({ status: timedOut ? null : code, timedOut, seconds: Math.round((Date.now() - started) / 1000), log: text });
+    });
+  });
+}
+
+// ---------------------------------------------------------------- live connection (step F)
+
+/**
+ * The map edit made "in the studio" while Unity is closed: a monster camp (or another visited entity) moves a
+ * few meters within the same walkable area, so play mode and reachability stay as they were.
+ */
+export function liveEdit(core, project, map) {
+  const order = ['monster', 'boss', 'vendor', 'npc', 'treasure-chest'];
+  const areas = core.navigableAreas(project, map);
+  const candidates = map.entities.filter((e) => order.includes(e.typeId)).sort((a, b) => order.indexOf(a.typeId) - order.indexOf(b.typeId));
+  for (const e of candidates) {
+    const home = core.navigableAreaAt(areas, e.position);
+    if (home < 0) continue;
+    for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2], [3, 3], [-3, -3]]) {
+      const to = { x: e.position.x + dx, y: e.position.y + dy };
+      if (to.x < 0 || to.y < 0 || to.x > map.width || to.y > map.height) continue;
+      if (core.navigableAreaAt(areas, to, 0) === home) return { entityId: e.id, from: { ...e.position }, to };
+    }
+  }
+  return null;
+}
+
+/**
+ * Sets up the live-connection check while Unity is closed: a sync server (the one `npm start` runs) holds the
+ * project, the map is edited (a second revision) and "Generate" is pressed; the command waits for Unity.
+ */
+export async function prepareLive(core, SyncServer, project, outDir) {
+  const map = project.maps[0];
+  const edit = map ? liveEdit(core, project, map) : null;
+  if (!edit) return { skipped: 'the project has no monster, vendor or similar entity that can be moved for the check' };
+  const dataDir = path.join(outDir, 'live-data');
+  fs.rmSync(dataDir, { recursive: true, force: true });
+  const token = randomBytes(18).toString('base64url');
+  const server = new SyncServer({ dataDir, token });
+  const port = await server.listen(0, '127.0.0.1');
+  const base = `http://127.0.0.1:${port}`;
+  const close = async () => {
+    server.server.closeAllConnections?.();
+    await server.close();
+  };
+  const api = async (method, route, body) => {
+    const res = await fetch(base + route, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`${method} ${route}: HTTP ${res.status} ${json.error ?? ''}`);
+    return json;
+  };
+  try {
+    const first = await api('PUT', `/api/projects/${project.id}`, { baseRevision: 0, project });
+    const edited = structuredClone(project);
+    edited.maps[0].entities.find((e) => e.id === edit.entityId).position = { ...edit.to };
+    const second = await api('PUT', `/api/projects/${project.id}`, { baseRevision: first.revision, project: edited });
+    const { command } = await api('POST', '/api/unity/commands', { type: 'generate', projectId: project.id, mapId: map.id });
+    const manifest = core.buildManifest({ ...edited, revision: second.revision }, map.id);
+    const entity = manifest.entities.find((e) => e.id === edit.entityId);
+    const expectation = {
+      link: `${base}/#/connect/${encodeURIComponent(token)}`,
+      projectId: project.id,
+      mapId: map.id,
+      mapName: map.name,
+      revision: second.revision,
+      entityId: edit.entityId,
+      entityName: entity.name,
+      x: entity.position.x,
+      y: entity.position.y,
+      z: entity.position.z,
+    };
+    const file = path.join(outDir, 'live-expectation.json');
+    fs.writeFileSync(file, JSON.stringify(expectation, null, 1));
+    log(`Sync server on ${base}: "${entity.name}" moved (${edit.from.x.toFixed(1)}, ${edit.from.y.toFixed(1)}) → (${edit.to.x.toFixed(1)}, ${edit.to.y.toFixed(1)}), revision ${second.revision}; a generate command waits for Unity.`);
+    return { file, expectation, command, api, close };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}
+
+/** What the sync server saw of Unity: the waiting command must have been delivered, run and reported done. */
+export async function liveServerChecks(live) {
+  const checks = [];
+  try {
+    const { commands } = await live.api('GET', '/api/unity/commands');
+    const status = await live.api('GET', '/api/unity/status');
+    const cmd = commands.find((c) => c.id === live.command.id);
+    checks.push({ name: 'Unity connected to the sync server', ok: !!status.unityVersion, detail: status.unityVersion ? `Unity ${status.unityVersion}, bridge ${status.bridgeVersion ?? '?'}` : 'no heartbeat from Unity' });
+    checks.push({
+      name: 'waiting command delivered and done',
+      ok: !!cmd && cmd.status === 'done',
+      detail: cmd ? `status ${cmd.status}${cmd.result ? `: ${cmd.result.message}` : ''}` : 'the command is gone',
+    });
+  } catch (e) {
+    checks.push({ name: 'sync server', ok: false, detail: e instanceof Error ? e.message : String(e) });
+  }
+  return checks;
+}
+
+// ---------------------------------------------------------------- standalone player (step G)
+
+/** The executable of a player built at `base` (EdenVerify adds the platform's extension). */
+export function playerExecutable(base, platform = process.platform) {
+  if (fs.existsSync(`${base}.mjs`)) return `${base}.mjs`; // the driver tests' stand-in
+  if (platform === 'win32') return `${base}.exe`;
+  if (platform === 'darwin') {
+    const macos = `${base}.app/Contents/MacOS`;
+    const names = fs.existsSync(macos) ? fs.readdirSync(macos) : [];
+    return names.length ? path.join(macos, names[0]) : `${base}.app`;
+  }
+  return `${base}.x86_64`;
 }
 
 /** Recognisable problems in a Unity log, explained. */
@@ -236,7 +384,7 @@ export async function main(argv, deps = {}) {
     return 3;
   }
 
-  const summary = { project: project.name, unity, unityProjectPath: dir, tests: null, testsNote: '', verify: null, verifyNote: '', problems: [] };
+  const summary = { project: project.name, unity, unityProjectPath: dir, tests: null, testsNote: '', verify: null, verifyNote: '', live: null, liveNote: '', player: null, playerNote: '', problems: [] };
   let ok = true;
 
   if (!o.skipTests) {
@@ -244,7 +392,7 @@ export async function main(argv, deps = {}) {
     const results = path.join(o.out, 'editmode-results.xml');
     const logFile = path.join(o.out, 'editmode.log');
     fs.rmSync(results, { force: true });
-    const r = runUnity(unity, ['-batchmode', '-nographics', '-projectPath', dir, '-runTests', '-testPlatform', 'EditMode', '-testResults', results, '-logFile', logFile], logFile, o.timeoutMin);
+    const r = await runUnity(unity, ['-batchmode', '-nographics', '-projectPath', dir, '-runTests', '-testPlatform', 'EditMode', '-testResults', results, '-logFile', logFile], logFile, o.timeoutMin);
     const parsed = fs.existsSync(results) ? parseTestResults(fs.readFileSync(results, 'utf8')) : null;
     summary.tests = parsed;
     if (!parsed) {
@@ -257,15 +405,42 @@ export async function main(argv, deps = {}) {
     }
   }
 
-  log('\n=== Generate, regenerate, NavMesh simulation and play mode in Unity');
+  let live = null;
+  if (o.live) {
+    log('\n=== Live connection: sync the project, edit it and press Generate while Unity is closed');
+    try {
+      live = await prepareLive(core, deps.SyncServer ?? (await loadSyncServer()), project, o.out);
+      if (live.skipped) {
+        summary.liveNote = `not checked: ${live.skipped}`;
+        live = null;
+      }
+    } catch (e) {
+      ok = false;
+      summary.liveNote = `could not start the sync server: ${e instanceof Error ? e.message : e}`;
+    }
+  } else summary.liveNote = 'skipped (--skip-live)';
+
+  log('\n=== Generate, regenerate, NavMesh simulation, player build, live connection and play mode in Unity');
   const verifyOut = path.join(o.out, 'verify.json');
   const logFile = path.join(o.out, 'verify.log');
+  const buildBase = path.join(o.out, 'build', core.safeFileName(project.name));
   fs.rmSync(verifyOut, { force: true });
+  if (o.build) fs.rmSync(path.join(o.out, 'build'), { recursive: true, force: true });
   const args = ['-batchmode', '-projectPath', dir, '-executeMethod', 'EdenStudio.Editor.EdenVerify.Run', '-edenVerifyOut', verifyOut, '-logFile', logFile];
   if (o.nographics) args.splice(1, 0, '-nographics');
   if (o.skipPlay) args.push('-edenSkipPlayMode');
-  if (o.build) args.push('-edenBuildPlayer', path.join(o.out, 'build', `${core.safeFileName(project.name)}`));
-  const r = runUnity(unity, args, logFile, o.timeoutMin);
+  if (o.build) args.push('-edenBuildPlayer', buildBase);
+  if (live) args.push('-edenLive', live.file);
+  let r;
+  try {
+    r = await runUnity(unity, args, logFile, o.timeoutMin);
+  } finally {
+    if (live) {
+      summary.live = await liveServerChecks(live);
+      if (summary.live.some((c) => !c.ok)) ok = false;
+      await live.close(); // step G runs with no Eden Studio and no sync server
+    }
+  }
   let verify = null;
   try {
     verify = JSON.parse(fs.readFileSync(verifyOut, 'utf8'));
@@ -278,6 +453,32 @@ export async function main(argv, deps = {}) {
     summary.verifyNote = r.timedOut ? `timed out after ${o.timeoutMin} min` : `no results (Unity exit code ${r.status}); see ${logFile}`;
     for (const p of diagnoseLog(r.log)) if (!summary.problems.includes(p)) summary.problems.push(p);
   } else summary.verifyNote = `${r.seconds} s, Unity exit code ${r.status}`;
+
+  if (o.build) {
+    const built = verify?.checks?.find((c) => c.name === 'player build');
+    if (!built || !built.ok) {
+      summary.playerNote = built ? 'not run: the player build failed' : 'not run: no player was built';
+      ok = false;
+    } else {
+      log('\n=== The built player on its own (no editor, no Eden Studio, no sync server)');
+      const exe = playerExecutable(buildBase);
+      const playerOut = path.join(o.out, 'player-check.json');
+      const playerLog = path.join(o.out, 'player.log');
+      fs.rmSync(playerOut, { force: true });
+      try {
+        const pr = await runUnity(exe, ['-batchmode', '-nographics', '-edenPlayerCheck', playerOut, '-logFile', playerLog], playerLog, Math.min(o.timeoutMin, 10), 'the built player');
+        try {
+          summary.player = JSON.parse(fs.readFileSync(playerOut, 'utf8'));
+        } catch {
+          summary.player = null;
+        }
+        summary.playerNote = summary.player ? `${pr.seconds} s, exit code ${pr.status}` : pr.timedOut ? 'timed out' : `no results (exit code ${pr.status}); see ${playerLog}`;
+      } catch (e) {
+        summary.playerNote = e instanceof Error ? e.message : String(e);
+      }
+      if (!summary.player || !summary.player.passed) ok = false;
+    }
+  } else summary.playerNote = 'skipped (--skip-build)';
 
   const md = renderSummary(summary, ok);
   fs.writeFileSync(path.join(o.out, 'unity-verify-summary.md'), md);
@@ -299,12 +500,22 @@ export function renderSummary(s, ok) {
     for (const f of s.tests.failures) lines.push(`- FAILED ${f.name}: ${f.message}`);
   } else lines.push(s.testsNote ? `Not run: ${s.testsNote}.` : 'Skipped.');
   lines.push('');
-  lines.push('## Generation, NavMesh simulation and play mode');
+  lines.push('## Inside Unity: generation, NavMesh simulation, player build, live connection and play mode');
   if (v) {
     lines.push(`${v.checks.length - v.failures} of ${v.checks.length} checks passed (${s.verifyNote}).`, '');
     lines.push('| | Map | Check | Detail |', '|---|---|---|---|');
     for (const c of v.checks) lines.push(`| ${c.ok ? 'PASS' : '**FAIL**'} | ${c.scene || '–'} | ${c.name} | ${String(c.detail).replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`);
   } else lines.push(`Not completed: ${s.verifyNote}.`);
+  lines.push('', '## Live connection (seen from the sync server)');
+  if (s.live) for (const c of s.live) lines.push(`- ${c.ok ? 'PASS' : '**FAIL**'} ${c.name}: ${c.detail}`);
+  else lines.push(s.liveNote ? `Not run: ${s.liveNote}.` : 'Not run.');
+  lines.push('', '## Standalone player, on its own');
+  if (s.player) {
+    const passed = s.player.checks.filter((c) => c.ok).length;
+    lines.push(`${passed} of ${s.player.checks.length} checks passed (${s.player.platform}, ${s.playerNote}).`, '');
+    lines.push('| | Check | Detail |', '|---|---|---|');
+    for (const c of s.player.checks) lines.push(`| ${c.ok ? 'PASS' : '**FAIL**'} | ${c.name} | ${String(c.detail).replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`);
+  } else lines.push(s.playerNote ? `Not run: ${s.playerNote}.` : 'Not run.');
   if (s.problems.length) {
     lines.push('', '## Problems found in the Unity log');
     for (const p of s.problems) lines.push(`- ${p}`);

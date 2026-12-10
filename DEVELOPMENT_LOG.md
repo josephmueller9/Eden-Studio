@@ -221,6 +221,33 @@ Reviewed commit 4e77026 (the run above) in the cloud session. Follow-ups:
   `npm run unity:verify -- --build` passes in Unity 2022.3.62f3 and Unity 6000.6.12f1 (EditMode 6 of 6,
   checks 27 of 27 in each).
 
+### `unity:verify` now covers the live connection and the standalone player (2026-12-10)
+
+So that the next run in Unity also covers `TESTING.md` steps F and G (only step D, playing by hand, is
+left to a person):
+- **Live connection (F):** while Unity is closed, the driver starts an in-process sync server on
+  `127.0.0.1`, syncs the project (revision 1), moves one monster camp 2 m within its walkable area
+  (revision 2; `liveEdit` checks with `navigableAreas` that play mode and reachability stay the same) and
+  queues a generate command. `EdenVerify -edenLive <expectation.json>` connects the real bridge for that
+  run only (`EdenBridgeConnection.ConnectForSession`; the saved connection in EditorPrefs is untouched), and
+  checks that the waiting command runs and reports back, the scene's manifest is revision 2, the camp's
+  object is at its new position and no id is duplicated. The driver then asks the server whether Unity
+  connected and the command is `done`. Unity runs are now asynchronous (`spawn`) so the server can answer.
+- **Standalone player (G):** the player is now built by default (`--skip-build` to skip). After Unity
+  exits and the sync server is stopped, the driver starts it with `-batchmode -nographics
+  -edenPlayerCheck <file>`; `EdenPlayerCheck` (runtime, inert without that argument) plays the first
+  scene: game starts on the Unity NavMesh, character walks to a reachable point, 0 positions inside walls
+  or water, minions spawn; it writes the result and quits.
+- **Bridge fixes found while doing this:** an `InvalidOperationException` from `SendWebRequest` (Unity
+  refuses plain `http://` to other computers unless Project Settings allow it; `localhost`/`127.0.0.1`
+  are always allowed, per Unity's `InsecureHttpOption` docs) left the request marked in flight forever,
+  so the bridge stopped polling; it now reports how to allow it and keeps polling. In batch mode the
+  bridge no longer uses the saved connection, so a command queued in the developer's own studio cannot
+  run inside a command-line verification.
+- Verified here with a stand-in Unity that speaks the bridge protocol to the real sync server and a
+  stand-in player (`tools/test/unity-verify.test.ts`, 7 tests), and by compiling against Unity's reference
+  assemblies. **Not yet run inside Unity**: the next `npm run unity:verify` on the developer's computer.
+
 ## Blockers
 
 - ~~**Unity editor not available.**~~ Resolved 2026-12-10: `npm run unity:verify` passes in Unity

@@ -68,7 +68,8 @@ folder. Package documentation: `unity/com.edenstudio.bridge/README.md`.
 
 To check the whole Unity side on a computer with Unity installed, run `npm run unity:verify`: it writes
 the example as a Unity project, runs the bridge's tests in Unity, generates and regenerates the scenes,
-runs the game on the Unity NavMesh and in play mode, and prints a pass/fail summary (`TESTING.md`).
+runs the game on the Unity NavMesh and in play mode, checks the live connection to a sync server, builds a
+standalone player and runs it on its own, and prints a pass/fail summary (`TESTING.md`).
 
 ## What you can do today
 

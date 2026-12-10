@@ -40,6 +40,22 @@ namespace EdenStudio.Editor
         public List<GenerationReport> reports = new List<GenerationReport>();
     }
 
+    /// <summary>What the live-connection check expects (written by `npm run unity:verify`).</summary>
+    [Serializable]
+    class LiveExpectation
+    {
+        public string link = "";
+        public string projectId = "";
+        public string mapId = "";
+        public string mapName = "";
+        public int revision;
+        public string entityId = "";
+        public string entityName = "";
+        public double x;
+        public double y;
+        public double z;
+    }
+
     [Serializable]
     class VerifyState
     {
@@ -55,6 +71,8 @@ namespace EdenStudio.Editor
         public double startY;
         public double targetX;
         public double targetY;
+        public string playScene = "";
+        public bool playAfterLive;
         public VerifyResult result = new VerifyResult();
     }
 
@@ -67,6 +85,10 @@ namespace EdenStudio.Editor
     /// Command line (what `npm run unity:verify` runs):
     ///   Unity -batchmode -projectPath &lt;project&gt; -executeMethod EdenStudio.Editor.EdenVerify.Run
     ///         [-edenVerifyOut &lt;file.json&gt;] [-edenBuildPlayer &lt;path&gt;] [-edenSkipPlayMode] [-edenPlaySeconds &lt;n&gt;]
+    ///         [-edenLive &lt;expectation.json&gt;]
+    /// With -edenLive, the live connection is checked before play mode: Unity connects to the sync server named in the
+    /// file (for this session only), runs the generate command that waited there while Unity was closed, and the
+    /// scene must then show the newest synced revision.
     /// Exit code 0 when every check passed, 1 when a check failed, 2 when verification itself crashed.
     /// Also available as the menu item Eden Studio &gt; Verify Project.
     /// </summary>
@@ -78,9 +100,13 @@ namespace EdenStudio.Editor
         public const string DefaultOutPath = "Library/EdenStudio/verify.json";
         const double StartTimeoutSeconds = 60;
         const double PlayTimeoutSeconds = 240;
+        const double LiveTimeoutSeconds = 90;
 
         static VerifyState state;
         static bool hooked;
+        static LiveExpectation live;
+        static bool liveDone, liveOk, liveReported;
+        static string liveMessage = "";
 
         static EdenVerify()
         {
@@ -142,13 +168,17 @@ namespace EdenStudio.Editor
                 if (!string.IsNullOrEmpty(buildPath)) BuildPlayer(list, buildPath);
 
                 bool play = !HasArg("-edenSkipPlayMode") && r.checks.All(c => c.ok || c.name == "player build");
-                if (!play)
+                if (!play && !HasArg("-edenSkipPlayMode")) Check("", "play mode", false, "Skipped because an earlier check failed.");
+                state.playScene = list.scenes[0].scene;
+                state.playAfterLive = play;
+                string liveFile = Arg("-edenLive");
+                if (!string.IsNullOrEmpty(liveFile))
                 {
-                    if (!HasArg("-edenSkipPlayMode")) Check("", "play mode", false, "Skipped because an earlier check failed.");
-                    Finish();
+                    BeginLive(liveFile);
                     return;
                 }
-                BeginPlay(list.scenes[0].scene);
+                if (play) BeginPlay(state.playScene);
+                else Finish();
             }
             catch (Exception ex)
             {
@@ -368,6 +398,104 @@ namespace EdenStudio.Editor
             }
         }
 
+        // ------------------------------------------------------------------ live connection
+
+        static void BeginLive(string file)
+        {
+            try
+            {
+                live = JsonUtility.FromJson<LiveExpectation>(File.ReadAllText(file));
+            }
+            catch (Exception ex)
+            {
+                live = null;
+                Check("", "live connection", false, "cannot read " + file + ": " + ex.Message);
+            }
+            if (live == null || !EdenBridgeConnection.ConnectForSession(live.link))
+            {
+                if (live != null) Check(LiveLabel(), "live connection", false, "not a connect link: " + live.link);
+                EndLive();
+                return;
+            }
+            liveDone = liveOk = liveReported = false;
+            liveMessage = "";
+            EdenBridgeConnection.CommandCompleted -= OnLiveCommand;
+            EdenBridgeConnection.CommandCompleted += OnLiveCommand;
+            string url, token;
+            EdenBridgeConnection.ParseConnectLink(live.link, out url, out token);
+            Log("Live connection: connecting to " + url + " for this session; a generate command for revision " + live.revision + " waits there.");
+            state.phase = "live";
+            state.phaseStartedAt = EditorApplication.timeSinceStartup;
+            Hook();
+        }
+
+        static string LiveLabel()
+        {
+            return live != null && !string.IsNullOrEmpty(live.mapName) ? live.mapName : "live";
+        }
+
+        static void OnLiveCommand(RemoteCommand c, bool ok, string message, bool reported)
+        {
+            if (live == null || c.type != "generate" || c.mapId != live.mapId) return;
+            liveDone = true;
+            liveOk = ok;
+            liveReported = reported;
+            liveMessage = message ?? "";
+        }
+
+        static void TickLive(double elapsed)
+        {
+            string label = LiveLabel();
+            if (!liveDone)
+            {
+                if (elapsed < LiveTimeoutSeconds) return;
+                bool contact = EdenBridgeConnection.LastContact != default(DateTime);
+                Check(label, "live connection", contact, EdenBridgeConnection.Status);
+                Check(label, "waiting command runs on connect", false, "no generate command arrived within " + LiveTimeoutSeconds + " s");
+                EndLive();
+                return;
+            }
+            Check(label, "live connection", true, EdenBridgeConnection.Status + " (bridge " + EdenUnity.BridgeVersion + ", this session only)");
+            Check(label, "waiting command runs on connect", liveOk && liveReported, liveMessage + (liveReported ? "; result reported to the server" : "; the result could not be reported to the server"));
+            if (liveOk) CheckLiveScene(label);
+            EndLive();
+        }
+
+        static void CheckLiveScene(string label)
+        {
+            var scene = EditorSceneManager.OpenScene(state.playScene, OpenSceneMode.Single);
+            var game = FindInScene<EdenGame>(scene).FirstOrDefault();
+            if (game == null || game.manifestAsset == null)
+            {
+                Check(label, "scene shows the newest revision", false, "no Eden Game with a manifest in " + state.playScene);
+                return;
+            }
+            var m = EdenUnity.ParseManifest(game.manifestAsset.text);
+            Check(label, "scene shows the newest revision", m.projectRevision == live.revision && m.mapId == live.mapId,
+                "the scene's manifest is revision " + m.projectRevision + " of map " + m.mapId + "; the server's newest is revision " + live.revision);
+            var gens = Generated(scene);
+            var moved = gens.Where(g => g.kind == "entity" && g.stableId == live.entityId).ToList();
+            var want = new Vector3((float)live.x, (float)live.y, (float)live.z);
+            if (moved.Count != 1) Check(label, "edit made while Unity was closed arrives", false, moved.Count + " objects for " + live.entityName);
+            else
+            {
+                var at = moved[0].transform.localPosition;
+                float off = Vector3.Distance(at, want);
+                Check(label, "edit made while Unity was closed arrives", off < 0.05f, live.entityName + " at " + at.ToString("F2") + ", expected " + want.ToString("F2"));
+            }
+            var dupes = gens.Where(g => g.kind != "orphan").GroupBy(g => g.kind + ":" + g.stableId).Where(x => x.Count() > 1).Select(x => x.Key + " ×" + x.Count()).ToList();
+            Check(label, "no duplicates after the live update", dupes.Count == 0, dupes.Count == 0 ? gens.Count + " generated objects, each id once" : string.Join(", ", dupes.Take(10).ToArray()));
+        }
+
+        static void EndLive()
+        {
+            EdenBridgeConnection.CommandCompleted -= OnLiveCommand;
+            EdenBridgeConnection.EndSession();
+            live = null;
+            if (state.playAfterLive) BeginPlay(state.playScene);
+            else Finish();
+        }
+
         // ------------------------------------------------------------------ play mode
 
         static void BeginPlay(string scenePath)
@@ -410,6 +538,9 @@ namespace EdenStudio.Editor
                 if (elapsed < 0) elapsed = 0; // a restarted editor counts from zero again
                 switch (state.phase)
                 {
+                    case "live":
+                        TickLive(elapsed);
+                        break;
                     case "starting":
                         TickStarting(elapsed);
                         break;
@@ -427,6 +558,12 @@ namespace EdenStudio.Editor
             }
             catch (Exception ex)
             {
+                if (state.phase == "live")
+                {
+                    Check(LiveLabel(), "live connection", false, ex.GetType().Name + ": " + ex.Message);
+                    EndLive();
+                    return;
+                }
                 Check(state.scene, "play mode", false, ex.GetType().Name + ": " + ex.Message);
                 Stop();
             }

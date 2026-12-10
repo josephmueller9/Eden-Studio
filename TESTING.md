@@ -43,7 +43,7 @@ machine).
 | `packages/core/test/example.test.ts` | the example project imports, validates, builds without warnings, and plays (nobody inside walls, minions march, rules fire); every monster camp is reachable and the nearest one is fought and defeated |
 | `packages/core/test/reach.test.ts` | reachability: a warning (also in the Unity pre-check) when a monster, vendor, NPC, chest or portal cannot be walked to from any player spawn; a gap wider than the character connects, a narrower one does not; attacking an unreachable unit explains why instead of standing still |
 | `packages/core/test/unityProject.test.ts` | the Unity project layout shared by the studio's zip and `unity:verify`: file names like the bridge's `EdenUnity`, the whole bridge package with `.meta` files (no hidden, `~`, `bin`, `obj`), manifests, auto-generation list, package manifest, editor version |
-| `tools/test/unity-verify.test.ts` | the `unity:verify` driver with a stand-in for the Unity executable (not Unity itself): options, Unity Hub discovery and version preference, arguments for `-runTests` and `-executeMethod`, NUnit result parsing, log diagnosis (license, compile errors), exit codes 0/1/3 and the summary |
+| `tools/test/unity-verify.test.ts` | the `unity:verify` driver with a stand-in for the Unity executable (not Unity itself): options, Unity Hub discovery and version preference, arguments for `-runTests` and `-executeMethod`, NUnit result parsing, log diagnosis (license, compile errors), exit codes 0/1/3 and the summary; the live-connection setup against the real sync server (a stand-in Unity speaks the bridge protocol: heartbeat, manifest download, result) and its failure when Unity never connects; the live edit staying on the same walkable ground; the built player's self-check (stand-in player) |
 | `packages/core/test/docs.test.ts` | `PRODUCT_CONSTITUTION.md` equals Part I of `MASTER_SPEC.md`; required documents exist |
 | `packages/sync-server/test/server.test.ts` | token auth, revisions and 409 on stale writes, invalid documents, concurrent writers (exactly one wins), assets, manifests, Unity command relay and status, static serving with path-traversal protection, CORS |
 
@@ -107,14 +107,14 @@ maps in `examples/maps`, and nothing here claims validation against the real map
 | 11 | Configure entity properties, paths and basic rules | Verified | `journey`, `rules.test`, `sim.test` |
 | 12 | Save, close and reopen without loss | Verified | `mapEditing` step 8, `offline`, `visual`, portable round trip in `foundation.test` |
 | 13 | Edit while Unity is disconnected | Verified | `unity.spec` (live test edits while Unity is away), `offline` |
-| 14 | Reconnect and synchronize safely | Verified (studio and server); Unity side verified with a protocol stand-in | `sync.spec`, `server.test`, `unity.spec` |
+| 14 | Reconnect and synchronize safely | Verified (studio and server); Unity side verified with a protocol stand-in | `sync.spec`, `server.test`, `unity.spec`; `unity:verify` (next run) checks the real bridge in Unity: a command that waited while Unity was closed runs on connect and the scene shows the newest revision (written, not yet run in Unity) |
 | 15 | Generate a functional Unity scene | Verified in Unity | `unity.spec` (export), compile check; `unity:verify`: generate, map root, unique ids, meshes/colliders, game controller, camera/HUD, light, shaders, saved scene reopens, build settings |
 | 16 | Walk with a controllable character | Verified in Unity (by command; keyboard/mouse by hand not yet) | C# simulation parity (6458 checks), browser playtest in `journey`/`example.spec`; `unity:verify`: character walks on the NavMesh and in play mode after a click command, camera follows. Step D by hand not yet done |
 | 17 | Wall collision and navigation | Verified in Unity | parity footprint checks, `sim.test`, `journey`; `NavMeshPathGoesThroughTheGapNotTheWall`, `SimulationOnUnityNavMeshReachesTheTargetWithoutEnteringWalls` pass; play-mode collision check 0 of 9964 positions inside walls or water |
 | 18 | Monster and minion behavior | Verified in Unity | parity scenarios, `sim.test`, `journey`, `example.spec`; `MinionsAndMonstersBehaveOnUnityNavMesh` passes; `unity:verify`: minions walk their lanes, a monster camp fights back and is defeated |
 | 19 | Change visual settings in a test environment | Verified in the studio and in Unity (by script; V panel by hand not yet) | `visual.spec` (art playground); `unity:verify`: sun intensity and shadows apply live in play mode. The V panel (step D.5) not yet used by hand |
 | 20 | Modify and regenerate without duplicates | Verified in Unity | stable ids across regenerations in `unity.spec`; `RegenerationIsIdempotent` and `RegenerationPreservesManualWork` pass; `unity:verify` regenerates with 0 created/updated/removed and the same object count. Step E by hand not yet done |
-| 21 | Open the generated Unity project independently | Verified in Unity | zip contents in `unity.spec`; `unity:verify` opens the same files in Unity with no Eden Studio running and enters play mode; `--build` builds a standalone Windows player in Unity 2022.3 and Unity 6, and the player starts and runs the game on its own. Playing it by hand (step G) not yet done |
+| 21 | Open the generated Unity project independently | Verified in Unity | zip contents in `unity.spec`; `unity:verify` opens the same files in Unity with no Eden Studio running and enters play mode; `--build` builds a standalone Windows player in Unity 2022.3 and Unity 6, and the player starts and runs the game on its own (launched by hand for 20 s, no errors). The next `unity:verify` also runs the player's self-check (`EdenPlayerCheck`: walk, collision, minions) with the sync server stopped (written, not yet run in Unity). Playing it by hand (step G) not yet done |
 
 ## Verification that needs a Unity editor
 
@@ -123,10 +123,11 @@ Unity 2022.3.62f3 and with Unity 6000.6.12f1, both with `--build` (EditMode test
 27 in each, standalone Windows player built). The Unity 6 player was started on its own and ran the game
 for 20 s with no errors in its log. The first run found two package defects (a `?? AddComponent` that
 never added components in the editor, and `Destroy` called in edit mode), both fixed; see
-`DEVELOPMENT_LOG.md`. Still to do by a person: steps D (play it yourself), E (regenerate after manual
-edits), F (live connection) and the hands-on part of G (play the built player).
+`DEVELOPMENT_LOG.md`. Since then `unity:verify` also checks the live connection (F) and runs the built
+player's self-check (G) automatically; that has not run in Unity yet. Still to do by a person: steps D
+(play it yourself), E (regenerate after manual edits) and the hands-on part of G (play the built player).
 
-### Quick path: one command (covers B–E and G)
+### Quick path: one command (covers B, C, E, F and G)
 
 On a computer with Unity 2022.3 LTS (or Unity 6) installed through Unity Hub and a license activated
 (sign in to Unity Hub; Personal is free), Node 22 and this repository:
@@ -135,12 +136,15 @@ On a computer with Unity 2022.3 LTS (or Unity 6) installed through Unity Hub and
 npm install
 npm run unity:verify                       # finds Unity in Unity Hub's install folders
 npm run unity:verify -- --unity "<path>"   # or name the editor (Unity.app on macOS, Unity.exe on Windows)
-npm run unity:verify -- --build            # also build a standalone player
+npm run unity:verify -- --skip-build --skip-live   # faster: no standalone player, no live connection
 ```
 
 It writes `tools/.unity-verify/moba-example-Unity` from `examples/projects/moba-example.eden.json`
-(`--project <file.eden.json>` for your own project; the files are identical to the studio's zip), then
-runs Unity twice in batch mode:
+(`--project <file.eden.json>` for your own project; the files are identical to the studio's zip). Then,
+while Unity is still closed, it starts an Eden sync server on `127.0.0.1` (the server `npm start` runs),
+syncs the project to it, moves one monster camp a few meters within its walkable area (revision 2) and
+presses "Generate" for the first map: the command waits for Unity, as in step F. Then it runs Unity twice
+in batch mode:
 
 1. **EditMode tests** (`-runTests`): the 6 tests listed in C. Results: `tools/.unity-verify/editmode-results.xml`.
 2. **`EdenStudio.Editor.EdenVerify.Run`** (`-executeMethod`; also the menu item **Eden Studio › Verify
@@ -153,19 +157,32 @@ runs Unity twice in batch mode:
    - builds the Unity NavMesh from the map and runs the gameplay simulation on it for 60 s: the character
      walks to a reachable point away from enemy turrets, no unit is ever inside a wall or water, minions
      spawn and walk their lanes, and a monster attacked by the character takes damage;
-   - with `--build`, builds a standalone player of all scenes;
+   - builds a standalone player of all scenes (unless `--skip-build`);
+   - **live connection** (unless `--skip-live`): connects the bridge to the sync server for this run only
+     (your saved Eden Studio connection is not changed, and in batch mode the saved one is never used);
+     the waiting generate command must run, its result must reach the server, and the scene must then
+     show revision 2 with the moved camp at its new position and no duplicated object;
    - enters **play mode** in the first scene (at 4× speed): the game starts on the Unity NavMesh, a click
      command walks the character, the HUD's collision check counts positions with 0 inside walls, every
      living unit has a visible object, the camera follows the character, and changing the sun intensity
      and shadows applies live.
 
-It prints a table and writes `tools/.unity-verify/unity-verify-summary.md` (plus `verify.json`,
-`editmode.log`, `verify.log`). Exit code 0 only when every test and check passed; 1 when something
+3. **The built player on its own** (step G): with Unity closed and the sync server stopped, the player
+   starts with `-batchmode -nographics -edenPlayerCheck <file>` (`EdenPlayerCheck`, which does nothing
+   without that argument): the game starts on the Unity NavMesh, the character walks to a reachable
+   point, the collision check counts 0 positions inside walls or water, minions spawn; it writes
+   `player-check.json` and quits.
+
+The driver also asks the sync server whether Unity connected and whether the waiting command was
+delivered and reported done. It prints a table and writes `tools/.unity-verify/unity-verify-summary.md`
+(plus `verify.json`, `player-check.json`, `editmode.log`, `verify.log`, `player.log`). Exit code 0 only when every test and check passed; 1 when something
 failed; 3 when Unity was not found (the project is still written). Common log problems (no license,
 compile errors, packages not resolved) are explained in the summary.
 
-Please paste the summary into `DEVELOPMENT_LOG.md` and update the acceptance table above. Steps D (looking
-at the game yourself) and F (live connection) still need a person.
+Please paste the summary into `DEVELOPMENT_LOG.md` and update the acceptance table above. Step D
+(playing the game yourself: keyboard, mouse, the V panel) still needs a person, as does connecting Unity
+to a studio on another computer (Unity allows plain `http://` only to `localhost`; for another computer
+set **Project Settings › Player › Allow downloads over HTTP** to "Allowed in development builds").
 
 ### Step by step
 
