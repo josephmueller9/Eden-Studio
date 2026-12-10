@@ -5,7 +5,7 @@
  * right-handed, so Z is negated here; that also turns Unity front faces into Three front faces.
  */
 import * as THREE from 'three';
-import { fromEngine, propValue, type BuildEntity, type BuildManifest, type BuildMesh, type BuildVisual } from '@eden/core';
+import { brushTrees, fromEngine, propValue, type BuildEntity, type BuildManifest, type BuildMesh, type BuildVisual } from '@eden/core';
 
 export const toThree = (x: number, y: number, z: number) => new THREE.Vector3(x, y, -z);
 
@@ -245,6 +245,23 @@ export function buildWorld(manifest: BuildManifest, mats: Materials, opts: { ent
       mesh.position.y = 0.04;
       mesh.name = `zone:${z.id}`;
       root.add(mesh);
+    }
+    // brush drawn as dense trees (same positions as the Unity scene)
+    const trees = brushTrees(manifest);
+    if (trees.length) {
+      const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.11, 1.8, 6), mats.get('#6b4a2b'), trees.length);
+      const crown = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), mats.get('#2f6b2f'), trees.length);
+      const m = new THREE.Matrix4();
+      trees.forEach((t, i) => {
+        m.compose(toThree(t.x, 0.9 * t.scale, t.z), new THREE.Quaternion(), new THREE.Vector3(1, t.scale, 1));
+        trunk.setMatrixAt(i, m);
+        m.compose(toThree(t.x, 2.5 * t.scale, t.z), new THREE.Quaternion(), new THREE.Vector3(1.15 * t.scale, 0.95 * t.scale, 1.15 * t.scale));
+        crown.setMatrixAt(i, m);
+      });
+      trunk.castShadow = crown.castShadow = true;
+      crown.name = 'brush-trees';
+      trunk.raycast = crown.raycast = () => undefined;
+      root.add(trunk, crown);
     }
   }
   if (opts.entities !== false) {

@@ -499,3 +499,9 @@ includes b3b7050, the automated live connection and standalone player checks):
 | `npm run unity:verify -- --build` | **PASSED** in Unity 2022.3.62f3: EditMode tests 6 of 6; inside Unity 32 of 32 checks (generation, NavMesh, player build, live connection, play mode); live connection seen from the sync server 2 of 2; standalone player run on its own 6 of 6 |
 | Same, Unity 6000.6.12f1 | passed at commit 3d96968 (27 of 27, before the live-connection and player-run checks existed); not rerun at edaa176 |
 | Unity by hand (`TESTING.md` D, E) | not yet done |
+
+## 2026-12-10 — Tier growth 35%, per-tier additions, brush trees, Unity team-game display
+
+- **Tier ladder:** `tierLadder` takes `perTierAdd` (a flat amount added each tier, ignoring the % growth). The developer's Heroes of Eden gear now grows 35% per tier on every slot, and greaves' move speed grows +2 per tier (tier 1 +4%, tier 10 +22%). Make a tier set in Data → Items has a "+ per tier" box per stat. Test: `gear.test.ts` "tier ladder options".
+- **Brush trees:** grove zones that block sight get deterministic trees (`brushTrees` in TS, `BrushTrees.Place` in C#, compared by the parity check). The browser world draws them as instanced meshes; the Unity scene generator adds a "Brush trees (N)" group per grove that it keeps if locked or edited by hand.
+- **Unity runtime (task 18):** enemies the player's team cannot see are hidden (fog of war); lanterns get a ring in the owning team's colour; dropped gold is shown as coins with an amount coloured blue (yours), red (enemy's) or white (anyone's); the HUD shows level, shield, worn gear and Use buttons for potions; the shop panel scrolls and shows level needs, heals and passives. Compiles under `unity:check`; checking it inside Unity still needs the developer's PC.

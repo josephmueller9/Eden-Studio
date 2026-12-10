@@ -458,7 +458,46 @@ namespace EdenStudio.Editor
             paint.color = ZoneColor(z.zoneType);
             paint.alpha = 0.22f;
             paint.outline = false;
+            if (z.zoneType == "grove") Trees(ctx, go.transform, z, created || g.contentHash != z.hash);
             Settle(ctx, g, created, z.hash, "zone \"" + z.name + "\"", new Vector3(0f, 0.04f, 0f), Quaternion.identity, Vector3.one);
+        }
+
+        /// <summary>Brush drawn as dense trees (positions from BrushTrees, identical to the browser playtest).
+        /// Rebuilt when the zone changes, unless you changed the trees yourself.</summary>
+        static void Trees(Context ctx, Transform zone, BuildZone z, bool changed)
+        {
+            EdenGenerated group = null;
+            foreach (Transform c in zone)
+            {
+                var pg = c.GetComponent<EdenGenerated>();
+                if (pg != null && pg.kind == "brush-trees") group = pg;
+            }
+            if (group != null && !changed) return;
+            if (group != null && (group.locked || HasUserContent(group.transform)))
+            {
+                ctx.report.Change("Kept your changes to the trees of \"" + z.name + "\".");
+                return;
+            }
+            if (group != null) Object.DestroyImmediate(group.gameObject);
+            var trees = BrushTrees.Place(ctx.m).Where(t => t.zoneId == z.id).ToList();
+            if (trees.Count == 0) return;
+            var go = new GameObject("Brush trees (" + trees.Count + ")");
+            go.transform.SetParent(zone, false);
+            go.transform.localPosition = new Vector3(0f, -0.04f, 0f);
+            foreach (var t in trees)
+            {
+                var tree = EdenPlaceholders.Tree(go.transform, (float)t.scale);
+                tree.transform.localPosition = new Vector3((float)t.x, 0f, (float)t.z);
+                tree.transform.localRotation = Quaternion.Euler(0f, (float)((t.x * 37 + t.z * 11) % 360), 0f);
+                var tg = tree.AddComponent<EdenGenerated>();
+                tg.kind = "brush-tree";
+                tg.stableId = z.id + "/tree/" + tree.transform.GetSiblingIndex();
+            }
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            group = go.AddComponent<EdenGenerated>();
+            group.kind = "brush-trees";
+            group.stableId = z.id + "/trees";
+            group.RecordTransform();
         }
 
         static void GameObjects(Context ctx, Transform parent, EdenGenerated root, TextAsset manifestAsset)

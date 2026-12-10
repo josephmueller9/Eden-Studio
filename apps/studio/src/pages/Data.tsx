@@ -341,18 +341,19 @@ function TierSetMaker() {
   const [tiers, setTiers] = useState(10);
   const [price, setPrice] = useState(300);
   const [levelPerTier, setLevelPerTier] = useState(2);
-  const [growth, setGrowth] = useState('130, 120, 110, 100, 90, 80, 70, 60, 50');
+  const [growth, setGrowth] = useState('35');
   const [stats, setStats] = useState<Record<string, number>>({ damage: 10 });
-  const [fixed, setFixed] = useState<string[]>(['moveSpeedPercent']);
+  const [fixed, setFixed] = useState<string[]>([]);
+  const [perTier, setPerTier] = useState<Record<string, number>>({ moveSpeedPercent: 2 });
   const make = () => {
     const g = growth.split(/[,\s]+/).map(Number).filter((n) => Number.isFinite(n));
-    const items = tierLadder({ slot: slot.trim() || 'gear', name: name.trim() || 'Item', tiers: Math.max(1, Math.round(tiers)), price, levelPerTier, baseStats: stats, growth: g, fixedStats: fixed });
+    const items = tierLadder({ slot: slot.trim() || 'gear', name: name.trim() || 'Item', tiers: Math.max(1, Math.round(tiers)), price, levelPerTier, baseStats: stats, growth: g, fixedStats: fixed, perTierAdd: perTier });
     update(`Make ${items.length} tiers of ${name}`, (d) => void d.items.push(...items));
   };
   return (
     <div className="card" data-testid="tier-maker">
       <h3 style={{ marginTop: 0 }}>Make a tier set</h3>
-      <Help help="Creates tier 1 to N of one equipment slot. Each tier is the given percent stronger than the one before (130 means tier 2 = tier 1 × 2.3). Stats you tick as 'same every tier' do not grow. Every item can be edited afterwards." />
+      <Help help="Creates tier 1 to N of one equipment slot. Each tier is the given percent stronger than the one before (130 means tier 2 = tier 1 × 2.3). Stats you tick as 'same every tier' do not grow; a '+ per tier' amount adds that much each tier instead of the %. Every item can be edited afterwards." />
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
         <label className="field">
           <span className="small">Slot</span>
@@ -376,7 +377,7 @@ function TierSetMaker() {
         </label>
       </div>
       <label className="field">
-        <span className="small">% stronger than the tier before (tier 2, tier 3, …)</span>
+        <span className="small">% stronger than the tier before (one number for every tier, or a list: tier 2, tier 3, …)</span>
         <TextInput value={growth} onChange={setGrowth} />
       </label>
       <div className="small" style={{ fontWeight: 600 }}>Tier 1 stats</div>
@@ -389,6 +390,8 @@ function TierSetMaker() {
               <input type="checkbox" checked={fixed.includes(s.key)} onChange={(e) => setFixed((f) => (e.target.checked ? [...f, s.key] : f.filter((k) => k !== s.key)))} />
               same every tier
             </label>
+            <span className="small muted">or + per tier (ignores the %):</span>
+            <NumberInput value={perTier[s.key] ?? 0} onChange={(v) => setPerTier((o) => { const n = { ...o }; if (v) n[s.key] = v; else delete n[s.key]; return n; })} />
           </label>
         ))}
       </div>

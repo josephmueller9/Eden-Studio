@@ -131,6 +131,17 @@ namespace EdenStudio
             return root;
         }
 
+        /// <summary>One brush tree: a thin trunk you can walk past and a wide canopy that hides what is inside.
+        /// No colliders: brush blocks sight, not movement.</summary>
+        public static GameObject Tree(Transform parent, float scale)
+        {
+            var root = new GameObject("Brush tree");
+            root.transform.SetParent(parent, false);
+            Part(root, PrimitiveType.Cylinder, new Vector3(0, 0.9f * scale, 0), new Vector3(0.22f, 0.9f * scale, 0.22f), "#6b4a2b", false);
+            Part(root, PrimitiveType.Sphere, new Vector3(0, 2.5f * scale, 0), new Vector3(2.3f * scale, 1.9f * scale, 2.3f * scale), "#2f6b2f", true);
+            return root;
+        }
+
         static GameObject Part(GameObject parent, PrimitiveType type, Vector3 pos, Vector3 scale, string color, bool outline)
         {
             var go = GameObject.CreatePrimitive(type);

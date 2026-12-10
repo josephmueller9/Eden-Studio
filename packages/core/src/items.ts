@@ -46,6 +46,8 @@ export interface TierLadderOptions {
   growth: number[];
   /** Stats that stay the same at every tier. */
   fixedStats?: string[];
+  /** Stats that ignore the % growth and instead go up by this much per tier (for example move speed +2 per tier). */
+  perTierAdd?: Record<string, number>;
   rarity?: ItemDef['rarity'];
 }
 
@@ -56,7 +58,10 @@ export function tierLadder(o: TierLadderOptions): ItemDef[] {
   for (let t = 1; t <= o.tiers; t++) {
     if (t > 1) factor *= 1 + (o.growth[Math.min(t - 2, o.growth.length - 1)] ?? 0) / 100;
     const stats: PropertyBag = {};
-    for (const [k, v] of Object.entries(o.baseStats)) stats[k] = o.fixedStats?.includes(k) ? v : Math.round(v * factor * 10) / 10;
+    for (const [k, v] of Object.entries(o.baseStats)) {
+      const add = o.perTierAdd?.[k];
+      stats[k] = add !== undefined ? Math.round((v + add * (t - 1)) * 10) / 10 : o.fixedStats?.includes(k) ? v : Math.round(v * factor * 10) / 10;
+    }
     out.push({
       id: createId('itm'),
       name: `${o.name} T${t}`,

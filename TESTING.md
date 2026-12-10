@@ -260,3 +260,5 @@ Stop the sync server and close Eden Studio. Open the Unity project and press Pla
 are assets in the project).
 
 Please record the Unity version, the results of C–G, and any Console errors in `DEVELOPMENT_LOG.md`.
+
+- 2026-12-10: typecheck clean; vitest 124/124; e2e 14/14; unity:check passed (brush-tree parity included). Unity runtime team-game display compiles but is not yet checked inside Unity (needs the developer's PC).

@@ -89,3 +89,12 @@ describe('gear shop toolkit', () => {
     expect(pl.hp).toBeCloseTo(250, 3);
   });
 });
+
+describe('tier ladder options', () => {
+  it('one growth number applies to every tier; per-tier additions ignore it', () => {
+    const g = tierLadder({ slot: 'greaves', name: 'Greaves', tiers: 10, price: 300, levelPerTier: 2, baseStats: { armor: 10, moveSpeedPercent: 4 }, growth: [35], perTierAdd: { moveSpeedPercent: 2 } });
+    expect(g.map((i) => i.stats.moveSpeedPercent)).toEqual([4, 6, 8, 10, 12, 14, 16, 18, 20, 22]);
+    expect(g[1].stats.armor).toBe(13.5);
+    expect(g[9].stats.armor).toBeCloseTo(10 * 1.35 ** 9, 0);
+  });
+});

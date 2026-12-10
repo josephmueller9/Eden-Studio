@@ -191,6 +191,7 @@ namespace EdenStudio
                 }
             }
             SyncViews(Sim.Ended != null || Paused ? 1f : (float)(accumulator / StepSeconds));
+            SyncDrops();
             if (cameraRig != null && Sim.Player != null)
             {
                 Binding b;
@@ -217,7 +218,7 @@ namespace EdenStudio
         Binding Bind(SimUnit u)
         {
             EdenUnitView view = null;
-            if (u.kind == "turret" || u.kind == "structure")
+            if (u.kind == "turret" || u.kind == "structure" || u.kind == "capture")
             {
                 var g = GeneratedEntity(u.entityId);
                 if (g != null)
@@ -275,15 +276,114 @@ namespace EdenStudio
                 Binding b;
                 if (!bindings.TryGetValue(u.id, out b)) b = Bind(u);
                 if (b.view == null) continue;
-                bool show = u.alive;
+                // fog of war: enemies the player's team does not see are hidden
+                bool show = u.alive && (Sim.Player == null || Sim.CanSee(Sim.Player.team, u));
                 if (b.view.gameObject.activeSelf != show) b.view.gameObject.SetActive(show);
                 if (!show) continue;
+                if (u.kind == "capture") LanternRing(b, u);
                 if (b.view.adopted) continue; // turrets and structures stay where you placed them
                 var p = new Vec2(b.prev.x + (u.pos.x - b.prev.x) * alpha, b.prev.y + (u.pos.y - b.prev.y) * alpha);
                 double dx = u.pos.x - b.prev.x, dy = u.pos.y - b.prev.y;
                 if (dx * dx + dy * dy > 1e-6) b.yaw = Mathf.Atan2((float)dx, (float)-dy) * Mathf.Rad2Deg;
                 b.view.transform.position = EdenUnity.ToWorld(p, Manifest.mapHeight);
                 b.view.transform.rotation = Quaternion.Euler(0f, b.yaw, 0f);
+            }
+        }
+
+        // ------------------------------------------------------------------ lanterns and dropped gold
+
+        readonly Dictionary<string, Renderer> lanternRings = new Dictionary<string, Renderer>();
+        readonly Dictionary<string, DropView> dropViews = new Dictionary<string, DropView>();
+
+        sealed class DropView
+        {
+            public GameObject root;
+            public TextMesh label;
+            public string color;
+        }
+
+        /// <summary>Text over dropped gold: your team's (blue), the enemy's (red), anyone's (white). Same as the browser playtest.</summary>
+        public const string DropAllyColor = "#4dabf7", DropEnemyColor = "#ff6b6b", DropAnyoneColor = "#ffffff";
+
+        static void Tint(Renderer r, string hex)
+        {
+            Color c;
+            if (!ColorUtility.TryParseHtmlString(hex, out c)) return;
+            var block = new MaterialPropertyBlock();
+            r.GetPropertyBlock(block);
+            block.SetColor("_BaseColor", c);
+            block.SetColor("_Color", c);
+            r.SetPropertyBlock(block);
+        }
+
+        /// <summary>A ring under each lantern in the colour of the team that owns it (white = nobody).</summary>
+        void LanternRing(Binding b, SimUnit u)
+        {
+            Renderer ring;
+            if (!lanternRings.TryGetValue(u.id, out ring) || ring == null)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                go.name = "Lantern owner";
+                var col = go.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                go.transform.SetParent(unitsRoot, false);
+                go.transform.position = EdenUnity.ToWorld(u.pos, Manifest.mapHeight, 0.03f);
+                go.transform.localScale = new Vector3((float)u.radius * 2.6f, 0.02f, (float)u.radius * 2.6f);
+                ring = go.GetComponent<Renderer>();
+                lanternRings[u.id] = ring;
+            }
+            Tint(ring, string.IsNullOrEmpty(u.team) ? "#f8f9fa" : TeamColor(u.team));
+        }
+
+        void SyncDrops()
+        {
+            var me = Sim.Player;
+            var live = new HashSet<string>();
+            foreach (var d in Sim.Drops)
+            {
+                live.Add(d.id);
+                bool locked = !string.IsNullOrEmpty(d.ownerTeam) && Sim.Time < d.lockedUntil;
+                string color = !locked ? DropAnyoneColor : me != null && d.ownerTeam == me.team ? DropAllyColor : DropEnemyColor;
+                DropView v;
+                if (!dropViews.TryGetValue(d.id, out v))
+                {
+                    var root = new GameObject("Gold " + d.amount.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
+                    root.transform.SetParent(unitsRoot, false);
+                    root.transform.position = EdenUnity.ToWorld(d.pos, Manifest.mapHeight);
+                    var coins = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    var col = coins.GetComponent<Collider>();
+                    if (col != null) Destroy(col);
+                    coins.transform.SetParent(root.transform, false);
+                    coins.transform.localPosition = new Vector3(0, 0.12f, 0);
+                    coins.transform.localScale = new Vector3(0.8f, 0.12f, 0.8f);
+                    Tint(coins.GetComponent<Renderer>(), "#fcc419");
+                    var text = new GameObject("Amount");
+                    text.transform.SetParent(root.transform, false);
+                    text.transform.localPosition = new Vector3(0, 1.3f, 0);
+                    var tm = text.AddComponent<TextMesh>();
+                    tm.text = d.amount.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "g";
+                    tm.anchor = TextAnchor.MiddleCenter;
+                    tm.alignment = TextAlignment.Center;
+                    tm.characterSize = 0.12f;
+                    tm.fontSize = 48;
+                    v = new DropView { root = root, label = tm };
+                    dropViews[d.id] = v;
+                }
+                if (v.color != color)
+                {
+                    Color c;
+                    if (ColorUtility.TryParseHtmlString(color, out c)) v.label.color = c;
+                    v.color = color;
+                }
+                bool seen = me == null || Sim.SeesPoint(me.team, d.pos);
+                if (v.root.activeSelf != seen) v.root.SetActive(seen);
+                var cam = Camera.main;
+                if (cam != null) v.label.transform.rotation = cam.transform.rotation;
+            }
+            foreach (var id in dropViews.Keys.Where(k => !live.Contains(k)).ToList())
+            {
+                if (dropViews[id].root != null) Destroy(dropViews[id].root);
+                dropViews.Remove(id);
             }
         }
 
@@ -423,6 +523,14 @@ namespace EdenStudio
             if (OpenVendorId == null) return "No vendor open.";
             string r = Sim.Buy(OpenVendorId, itemId);
             Report(r ?? "Bought.");
+            return r;
+        }
+
+        /// <summary>Use an item from the bag (for example a potion).</summary>
+        public string Use(string itemId)
+        {
+            string r = Sim.Use(itemId);
+            if (r != null) Report(r);
             return r;
         }
 

@@ -205,6 +205,20 @@ static class Program
                 }
             }
             CompareLog(name, sim, expected.GetProperty("log"));
+            if (expected.TryGetProperty("brushTrees", out var treesEl))
+            {
+                var want = treesEl.EnumerateArray().ToList();
+                var got = BrushTrees.Place(manifest);
+                Check(name, got.Count == want.Count, "brush trees " + got.Count + " vs TS " + want.Count);
+                int bad = 0;
+                for (int i = 0; i < Math.Min(got.Count, want.Count); i++)
+                {
+                    var w = want[i];
+                    if (got[i].zoneId != w.GetProperty("zoneId").GetString() || Math.Abs(got[i].x - w.GetProperty("x").GetDouble()) > 1e-9
+                        || Math.Abs(got[i].z - w.GetProperty("z").GetDouble()) > 1e-9 || Math.Abs(got[i].scale - w.GetProperty("scale").GetDouble()) > 1e-9) bad++;
+                }
+                Check(name, bad == 0, bad + " brush trees differ from TS");
+            }
             Check(name, blocked == null, "no unit ever stood inside a wall or water (" + unitChecks + " unit positions checked, " + footprint.TriangleCount + " blocked triangles): " + blocked);
 
             // Behavioural checks that hold independently of the reference trace.

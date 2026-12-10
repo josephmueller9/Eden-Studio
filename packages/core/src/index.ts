@@ -20,6 +20,7 @@ export * from './import/trace.js';
 export * from './import/convert.js';
 export * from './sim/nav.js';
 export * from './sim/simulation.js';
+export * from './sim/brush.js';
 export * from './edit.js';
 export * from './playground.js';
 export * from './items.js';

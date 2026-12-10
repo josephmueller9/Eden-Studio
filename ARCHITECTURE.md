@@ -223,3 +223,6 @@ revision. Unity status, the command queue and results are visible in the studio.
 - The sync server requires a token for everything but health; it serves only the built studio as
   static files. It is intended for a trusted local network.
 - No purchases, no third-party asset downloads.
+
+### Brush trees and tier ladders
+`packages/core/src/sim/brush.ts` and `Runtime/Core/BrushTrees.cs` place trees in sight-blocking grove zones from a hash of the zone, so every tool draws the same trees. `tierLadder` (`packages/core/src/items.ts`) builds slot tiers from base stats with compounding % growth, optional fixed stats and optional flat per-tier additions.

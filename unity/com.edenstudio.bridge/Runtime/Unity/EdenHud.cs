@@ -159,10 +159,22 @@ namespace EdenStudio
             if (cur.Count == 0) cur.Add("Gold " + F(pl.gold));
             text += "\n" + string.Join("   ", cur.ToArray()) + "   XP " + F(pl.xp);
             if (pl.buffs.Count > 0) text += "\nBuffs: " + string.Join(", ", pl.buffs.Select(b => BuffName(b.buffId) + " (" + F(b.until - sim.Time, "0") + " s)").ToArray());
-            if (pl.inventory.Count > 0) text += "\nItems: " + string.Join(", ", pl.inventory.Select(ItemName).ToArray());
+            text += "   Level " + sim.Level(pl);
+            if (pl.shield > 0) text += "   <color=#a5d8ff>Shield " + F(pl.shield) + "</color>";
+            if (pl.equipped.Count > 0) text += "\nWearing: " + string.Join(", ", pl.equipped.Select(ItemName).ToArray());
+            if (pl.inventory.Count > 0) text += "\nBag: " + string.Join(", ", pl.inventory.Select(ItemName).ToArray());
             if (game.LastCommandResult != null && Time.unscaledTime - game.LastCommandAt < 4f) text += "\n<color=#ffd43b>" + game.LastCommandResult + "</color>";
             float h = box.CalcHeight(new GUIContent(text), 420);
             GUI.Label(Panel(new Rect(10, Screen.height - h - 10, 420, h)), text, box);
+            // potions and other usable items
+            var usable = pl.inventory.Distinct().Select(id => game.Manifest.items.FirstOrDefault(i => i.id == id)).Where(it => it != null && it.heal > 0).ToList();
+            float x = 10;
+            foreach (var it in usable)
+            {
+                int count = pl.inventory.Count(id => id == it.id);
+                if (GUI.Button(new Rect(x, Screen.height - h - 44, 150, 30), "Use " + it.name + " ×" + count)) game.Use(it.id);
+                x += 156;
+            }
         }
 
         string ItemName(string id)
@@ -201,26 +213,31 @@ namespace EdenStudio
             GUI.Label(Panel(new Rect(Screen.width - 370, 10, 360, h)), text, box);
         }
 
+        Vector2 vendorScroll;
+
         void Vendor(Simulation sim)
         {
             if (game.OpenVendorId == null) return;
             var v = game.Manifest.Entity(game.OpenVendorId);
             if (v == null) return;
             var items = Props.List(v.props, "inventory");
-            float h = 60 + items.Count * 26;
-            var r = Panel(new Rect(Screen.width / 2f - 160, Screen.height - h - 10, 320, h), true);
+            float h = Mathf.Min(60 + items.Count * 26, Screen.height * 0.7f);
+            var r = Panel(new Rect(Screen.width / 2f - 190, Screen.height - h - 10, 380, h), true);
             GUILayout.BeginArea(new Rect(r.x + 8, r.y + 6, r.width - 16, r.height - 12));
             GUILayout.Label("<b>" + v.name + "</b>", title);
+            vendorScroll = GUILayout.BeginScrollView(vendorScroll);
             double mult = Props.Num(v.props, "priceMultiplier", 1);
             foreach (var id in items)
             {
                 var it = game.Manifest.items.FirstOrDefault(i => i.id == id);
                 GUILayout.BeginHorizontal();
-                GUILayout.Label((it != null ? it.name : id) + "  " + F(System.Math.Floor((it != null ? it.price : 0) * mult + 0.5)) + " gold");
+                string note = it == null ? "" : (it.requiredLevel > 0 ? "  · level " + F(it.requiredLevel) : "") + (it.heal > 0 ? "  · +" + F(it.heal) + " HP" : "") + (!string.IsNullOrEmpty(it.passive) ? "  · " + it.passive.Replace('-', ' ') : "");
+                GUILayout.Label((it != null ? it.name : id) + "  " + F(System.Math.Floor((it != null ? it.price : 0) * mult + 0.5)) + " gold<size=10>" + note + "</size>");
                 if (GUILayout.Button("Buy", GUILayout.Width(60))) game.Buy(id);
                 GUILayout.EndHorizontal();
             }
             if (items.Count == 0) GUILayout.Label("Nothing for sale.");
+            GUILayout.EndScrollView();
             if (GUILayout.Button("Close")) game.OpenVendorId = null;
             GUILayout.EndArea();
         }
