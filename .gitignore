@@ -12,3 +12,6 @@ apps/studio/test-results/
 
 # The developer's own maps (not published with the repository)
 examples/maps/private/
+
+# private developer projects made from private maps
+examples/projects/private/
