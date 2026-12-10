@@ -106,11 +106,35 @@ servers are not reachable. The referenced notes repository (`LoC-obsidian`) was 
   here. Next step: run `npm run unity:verify` on that computer (for example in a `claude remote-control`
   session started in the cloned repository) and record the summary below.
 
+### Defect found while preparing the Unity run: unreachable jungle (2026-12-10)
+
+- To exercise `EdenVerify`'s thresholds before anyone runs Unity, its gameplay smoke test moved to
+  `Runtime/Core/SmokeTest.cs` and now also runs in `npm run unity:check` (grid navigator) on every
+  scenario. It failed on 3 scenarios:
+  - **Test-logic errors (fixed):** the walk target could lie next to a boss, which killed the character,
+    and "distance moved" then measured the respawn. Walk targets now avoid monster aggro and enemy
+    turret ranges, and progress is measured by the closest approach to the target.
+  - **Real defect (fixed):** in the representative map `moba-clean.png` the two jungles sit on the river
+    and are not joined to any lane, so all 4 monster camps of the example project were unreachable
+    islands (3 separate walkable areas). Smart Map Import was right to keep the drawing as it is, but:
+    1. Eden Studio did not say so. **New validation warning** (Issues page and Unity pre-check):
+       "… cannot be reached on foot from any player spawn" for monsters, bosses, vendors, NPCs, chests
+       and portals, computed from the same navigable area Unity's NavMesh gets (ground minus walls and
+       water, shrunk by the character radius), with a fix hint.
+    2. Clicking an unreachable monster left the character "chasing" in place forever. **Attacking an
+       unreachable unit now returns "X cannot be reached from here: no walkable route."** and logs it,
+       in the TypeScript simulation and its C# port (parity re-verified).
+    3. **The example project now shows the fix as a developer would make it:** after the import it
+       paints two walkable jungle trails with guided 180° symmetry (each trail painted once, the
+       mirrored ghost accepted). One connected walkable area; the nearest camp is fought and defeated
+       in the browser simulation and in the C# smoke test.
+  - The source PNGs are unchanged; the import tests still validate the drawing as drawn.
+
 ## Blockers
 
 - **Unity editor not available.** Not installable or runnable in this environment. Mitigation: the
   package compiles against Unity reference assemblies with 0 warnings, its simulation is verified
-  identical to the studio's (6435 checks), its EditMode tests are written and compiled, and the export
+  identical to the studio's (6458 checks), its EditMode tests are written and compiled, and the export
   and live protocol are tested from the studio side with a stand-in client. Remaining: run
   `npm run unity:verify` on a computer with Unity (`TESTING.md` › "Quick path"), then steps D and F by
   hand, and record the results here. Attaching the developer's computer to the cloud session failed:
@@ -133,8 +157,8 @@ None so far. Two places where technical reality shaped the choice closest to the
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` | clean |
-| `npm test` | 14 files, 89 tests passed |
+| `npm test` | 15 files, 94 tests passed |
 | `npm run test:e2e` | 10 passed (9 desktop at 1440×900, 1 phone as Pixel 7) |
-| `npm run unity:check` | 6435 parity checks, 0 failures; Runtime, Editor and EditMode tests compile with 0 warnings, 0 errors; component/file names and `.meta` files OK |
+| `npm run unity:check` | 6458 parity and smoke-test checks, 0 failures; Runtime, Editor and EditMode tests compile with 0 warnings, 0 errors; component/file names and `.meta` files OK |
 | `npm run unity:verify` (here, no Unity) | writes the Unity project (79 bridge files, 1 map), reports Unity not found; driver tests pass with a stand-in executable |
 | Unity editor (EditMode tests, `EdenVerify`, play mode) | not run: Unity unavailable here |

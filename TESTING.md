@@ -39,7 +39,8 @@ machine).
 | `packages/core/test/build.test.ts` | build manifest: coordinates, winding, walkable area, JsonUtility compatibility, stable hashes |
 | `packages/core/test/sim.test.ts` | movement around walls, unreachable targets, monsters (aggro, leash, reset, respawn), minions, turrets, rules, loot, buffs |
 | `packages/core/test/playground.test.ts` | isolated test arenas are deterministic and playable |
-| `packages/core/test/example.test.ts` | the example project imports, validates, builds without warnings, and plays (nobody inside walls, minions march, rules fire) |
+| `packages/core/test/example.test.ts` | the example project imports, validates, builds without warnings, and plays (nobody inside walls, minions march, rules fire); every monster camp is reachable and the nearest one is fought and defeated |
+| `packages/core/test/reach.test.ts` | reachability: a warning (also in the Unity pre-check) when a monster, vendor, NPC, chest or portal cannot be walked to from any player spawn; a gap wider than the character connects, a narrower one does not; attacking an unreachable unit explains why instead of standing still |
 | `packages/core/test/unityProject.test.ts` | the Unity project layout shared by the studio's zip and `unity:verify`: file names like the bridge's `EdenUnity`, the whole bridge package with `.meta` files (no hidden, `~`, `bin`, `obj`), manifests, auto-generation list, package manifest, editor version |
 | `tools/test/unity-verify.test.ts` | the `unity:verify` driver with a stand-in for the Unity executable (not Unity itself): options, Unity Hub discovery and version preference, arguments for `-runTests` and `-executeMethod`, NUnit result parsing, log diagnosis (license, compile errors), exit codes 0/1/3 and the summary |
 | `packages/core/test/docs.test.ts` | `PRODUCT_CONSTITUTION.md` equals Part I of `MASTER_SPEC.md`; required documents exist |
@@ -73,6 +74,10 @@ machine).
    (UnityEngine/UnityEditor from `unity3d.sdk` 2021.1, NUnit 3.5), with warnings shown.
 4. Checks every component class lives in a file of the same name (Unity requirement) and every package
    file has a `.meta` file.
+5. Runs the gameplay smoke test that `EdenVerify` runs inside Unity (`Runtime/Core/SmokeTest.cs`) on
+   every scenario map with the grid navigator: the character walks to a safe reachable point, nobody
+   enters a wall or water, minions spawn and walk their lanes, and an attacked monster takes damage.
+   In Unity the same code runs on the Unity NavMesh.
 
 ## Acceptance criteria (MASTER_SPEC §37)
 
@@ -99,7 +104,7 @@ maps in `examples/maps`, and nothing here claims validation against the real map
 | 13 | Edit while Unity is disconnected | Verified | `unity.spec` (live test edits while Unity is away), `offline` |
 | 14 | Reconnect and synchronize safely | Verified (studio and server); Unity side verified with a protocol stand-in | `sync.spec`, `server.test`, `unity.spec` |
 | 15 | Generate a functional Unity scene | Verified without Unity | `unity.spec` (export), compile check, EditMode tests written (`RegenerationIsIdempotent`, …) but not run; `unity:verify` checks it in Unity (written, not yet run) |
-| 16 | Walk with a controllable character | Verified without Unity | C# simulation parity (6435 checks), browser playtest in `journey`/`example.spec`; Unity input not run; `unity:verify` checks it in Unity (written, not yet run) |
+| 16 | Walk with a controllable character | Verified without Unity | C# simulation parity (6458 checks), browser playtest in `journey`/`example.spec`; Unity input not run; `unity:verify` checks it in Unity (written, not yet run) |
 | 17 | Wall collision and navigation | Verified without Unity | parity footprint checks, `sim.test`, `journey`; NavMesh tests written (`NavMeshPathGoesThroughTheGapNotTheWall`, …) but not run; `unity:verify` checks it in Unity (written, not yet run) |
 | 18 | Monster and minion behavior | Verified without Unity | parity scenarios, `sim.test`, `journey`, `example.spec`; `MinionsAndMonstersBehaveOnUnityNavMesh` not run; `unity:verify` checks it in Unity (written, not yet run) |
 | 19 | Change visual settings in a test environment | Verified in the studio; Unity HUD panel not run | `visual.spec` (art playground); Unity: V panel in play mode; `unity:verify` checks it in Unity (written, not yet run) |

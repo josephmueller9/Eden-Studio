@@ -49,4 +49,18 @@ describe('example project', () => {
     expect(minionMoved).toBeGreaterThan(15);
     expect(sim.messages.some((m) => m.text.includes('Minions have spawned'))).toBe(true);
   });
+
+  it('every monster camp can be reached and fought (the jungle trails join the lanes)', () => {
+    expect(validateProject(project).filter((i) => /cannot be reached/.test(i.message))).toEqual([]);
+    const sim = new Simulation(buildManifest(project, map.id), { seed: 2 });
+    const pl = sim.player!;
+    const monsters = sim.units.filter((u) => u.kind === 'monster');
+    expect(monsters).toHaveLength(4);
+    for (const m of monsters) expect(sim.nav.findPath(pl.pos, m.pos), m.name).not.toBeNull();
+    const nearest = monsters.reduce((a, b) => (Math.hypot(a.pos.x - pl.pos.x, a.pos.y - pl.pos.y) < Math.hypot(b.pos.x - pl.pos.x, b.pos.y - pl.pos.y) ? a : b));
+    expect(sim.issue({ type: 'attack', targetId: nearest.id })).toBeNull();
+    for (let i = 0; i < 80 * 20 && nearest.alive; i++) sim.step();
+    expect(nearest.alive).toBe(false);
+    expect(sim.log.some((e) => e.text === `${nearest.name} died (killed by Player).`)).toBe(true);
+  });
 });

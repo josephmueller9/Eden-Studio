@@ -5,10 +5,10 @@
  * - `findReferences` lists everything that depends on an object, so the editor can explain the
  *   consequences of deleting or changing it before the change is committed.
  */
-import type { EdenProject, EntityInstance, GameMap, Vec2 } from './schema.js';
+import type { EdenProject, EntityInstance, GameMap, PolygonGeom, Vec2 } from './schema.js';
 import { defaultRegistry, type Registry } from './registry.js';
 import { entityValues } from './entities.js';
-import { geometryArea, pointInGeometry, rectPolygon } from './geometry.js';
+import { differenceGeometry, distanceToSegment, geometryArea, intersectGeometry, offsetGeometry, pointInGeometry, pointInPolygon, rectPolygon, unionGeometry } from './geometry.js';
 import { validateRules } from './rules.js';
 
 export interface ProjectIssue {
@@ -116,6 +116,42 @@ export function walkableSourceGeometry(project: EdenProject, map: GameMap) {
   return g;
 }
 
+/**
+ * Where the character can stand: walkable ground minus walls and water, shrunk by the character's radius
+ * (the same area the build manifest gives Unity's NavMesh and the playtest grid). Each polygon is one
+ * connected piece: you cannot walk from one to another.
+ */
+export function navigableAreas(project: EdenProject, map: GameMap): PolygonGeom[] {
+  const ground = intersectGeometry(
+    differenceGeometry(differenceGeometry(unionGeometry(walkableSourceGeometry(project, map)), unionGeometry(blockingGeometry(project, map))), unionGeometry(waterGeometry(project, map))),
+    [rectPolygon(0, 0, map.width, map.height)],
+  );
+  return offsetGeometry(ground, -project.playerExperience.character.radius);
+}
+
+/** Index of the navigable piece a point belongs to (or lies within `near` meters of), or -1. */
+export function navigableAreaAt(areas: PolygonGeom[], p: Vec2, near = 2): number {
+  const inside = areas.findIndex((a) => pointInPolygon(p, a));
+  if (inside >= 0) return inside;
+  let best = -1;
+  let bestD = near;
+  areas.forEach((a, i) => {
+    for (const ring of [a.outer, ...a.holes]) {
+      for (let k = 0; k < ring.length; k++) {
+        const d = distanceToSegment(p, ring[k], ring[(k + 1) % ring.length]);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+    }
+  });
+  return best;
+}
+
+/** Entity types the character walks up to (to fight, talk, trade, open or use). */
+const VISITED_TYPES = ['monster', 'boss', 'vendor', 'npc', 'treasure-chest', 'portal'];
+
 function isWalkableAt(project: EdenProject, map: GameMap, p: Vec2): boolean {
   if (p.x < 0 || p.y < 0 || p.x > map.width || p.y > map.height) return false;
   if (pointInGeometry(p, blockingGeometry(project, map))) return false;
@@ -183,6 +219,27 @@ export function validateProject(project: EdenProject, registry: Registry = defau
         }
       }
       if (e.typeId === 'minion-spawner' && !values.pathId) add({ severity: 'warning', area: 'entities', mapId: map.id, targetId: e.id, message: `"${label}" has no path, so its minions will stand still.`, fix: 'Draw a lane path and choose it in the spawner properties.' });
+    }
+    // reachability: things the character must walk to should be connected to a player spawn
+    const visited = map.entities.filter((e) => VISITED_TYPES.includes(e.typeId));
+    if (spawns.length && visited.length && walkableArea > 0) {
+      const areas = navigableAreas(project, map);
+      const spawnAreas = new Set(spawns.map((sp) => navigableAreaAt(areas, sp.position)).filter((i) => i >= 0));
+      if (spawnAreas.size) {
+        for (const e of visited) {
+          const at = navigableAreaAt(areas, e.position);
+          if (at < 0 || spawnAreas.has(at)) continue; // not on walkable ground: reported above
+          const label = e.name ?? registry.entityType(e.typeId)?.label ?? e.typeId;
+          add({
+            severity: 'warning',
+            area: 'map',
+            mapId: map.id,
+            targetId: e.id,
+            message: `"${label}" cannot be reached on foot from any player spawn: the walkable ground around it is not connected to theirs.`,
+            fix: 'Connect its area with walkable ground (for example a path through the wall or over the water), or move it.',
+          });
+        }
+      }
     }
     for (const p of map.paths) {
       if (p.points.length < 2) add({ severity: 'warning', area: 'map', mapId: map.id, targetId: p.id, message: `Path "${p.name}" needs at least two points.` });

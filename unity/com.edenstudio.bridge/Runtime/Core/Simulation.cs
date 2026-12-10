@@ -313,6 +313,11 @@ namespace EdenStudio.Core
             var t = Unit(targetId);
             if (t == null || !t.alive) return "Nothing to attack there.";
             if (!string.IsNullOrEmpty(t.team) && t.team == pl.team) return "That unit is on your team.";
+            if (Vec2.Distance(pl.pos, t.pos) > Reach(pl, t) && Nav.FindPath(pl.pos, t.pos) == null)
+            {
+                Emit("path", "No walkable route to " + t.name + ".", pl.id, t.id);
+                return t.name + " cannot be reached from here: no walkable route.";
+            }
             pl.targetId = t.id;
             pl.state = "chasing";
             pl.path = new List<Vec2>();

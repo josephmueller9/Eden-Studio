@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { checkStage, defaultRegistry, declineSystem, enableSystem, recommendSystems, STAGES, stageStatus, suggestedStage, validateProject } from '@eden/core';
 import { update, useProject } from '../lib/store';
 import { projectHref } from '../lib/router';
@@ -7,7 +8,7 @@ import { STAGE_SECTION } from '../App';
 export function Overview() {
   const project = useProject()!;
   const next = suggestedStage(project);
-  const issues = validateProject(project);
+  const issues = useMemo(() => validateProject(project), [project]);
   const errors = issues.filter((i) => i.severity === 'error');
   return (
     <div className="page">

@@ -50,6 +50,7 @@ namespace EdenStudio.Editor
         public string scene = "";
         public double phaseStartedAt;
         public double startDistance;
+        public double closest;
         public double startX;
         public double startY;
         public double targetX;
@@ -326,88 +327,7 @@ namespace EdenStudio.Editor
             if (nav == null) return;
             try
             {
-                var footprint = BlockedFootprint.FromManifest(m);
-
-                // walk: the controllable character crosses the map
-                var sim = new Simulation(m, nav, 1);
-                var pl = sim.Player;
-                if (pl == null)
-                {
-                    Check(label, "character walks", false, "the map has no player spawn");
-                    return;
-                }
-                var start = pl.pos;
-                var target = WalkTarget(m, nav, pl, 40);
-                if (target == null)
-                {
-                    Check(label, "character walks", false, "no reachable walk target found from the spawn at " + start);
-                    return;
-                }
-                string moveError = sim.Move(target.Value.x, target.Value.y);
-                long checks = 0;
-                var violations = new List<string>();
-                int maxMinions = 0;
-                double minionTravel = 0;
-                var minionStart = new Dictionary<string, Vec2>();
-                for (int i = 0; i < 1200; i++) // 60 s of game time
-                {
-                    sim.Step();
-                    foreach (var u in sim.Units)
-                    {
-                        if (!u.alive || u.kind == "turret" || u.kind == "structure") continue;
-                        checks++;
-                        var b = footprint.BlockerAt(u.pos);
-                        if (b != null && violations.Count < 10) violations.Add(u.name + " inside " + b + " at " + u.pos + " (t=" + sim.Time.ToString("0.00") + ")");
-                        if (u.kind == "minion")
-                        {
-                            Vec2 s0;
-                            if (!minionStart.TryGetValue(u.id, out s0)) minionStart[u.id] = u.pos;
-                            else minionTravel = Math.Max(minionTravel, Vec2.Distance(s0, u.pos));
-                        }
-                    }
-                    maxMinions = Math.Max(maxMinions, sim.Units.Count(u => u.kind == "minion" && u.alive));
-                }
-                double dist = Vec2.Distance(start, target.Value);
-                double moved = Vec2.Distance(start, sim.Player.pos);
-                double left = Vec2.Distance(sim.Player.pos, target.Value);
-                Check(label, "character walks", moveError == null && moved >= Math.Min(5, dist * 0.5),
-                    (moveError ?? "walked from " + start + " towards " + target.Value + " (" + dist.ToString("0.0") + " m): moved " + moved.ToString("0.0") + " m, " + left.ToString("0.0") + " m left"));
-                Check(label, "no unit inside walls or water", violations.Count == 0 && checks > 0, checks + " unit positions checked over 60 s" + (violations.Count > 0 ? "; " + string.Join("; ", violations.ToArray()) : ""));
-
-                bool hasSpawners = m.entities.Any(e => e.typeId == "minion-spawner" && e.runtimeSupported);
-                if (hasSpawners)
-                    Check(label, "minions spawn and walk their lanes", maxMinions > 0 && minionTravel >= 5, "up to " + maxMinions + " minions at once, furthest walked " + minionTravel.ToString("0.0") + " m");
-
-                // fight: the character attacks the nearest monster; the monster reacts
-                var sim2 = new Simulation(m, nav, 2);
-                var p2 = sim2.Player;
-                var monster = sim2.Units.Where(u => (u.kind == "monster" || u.kind == "boss") && u.alive).OrderBy(u => Vec2.Distance(u.pos, p2.pos)).FirstOrDefault();
-                if (monster != null)
-                {
-                    string attack = sim2.Attack(monster.id);
-                    var states = new HashSet<string>();
-                    double playerHp = p2.hp;
-                    long checks2 = 0;
-                    int violations2 = 0;
-                    for (int i = 0; i < 1600 && monster.alive && p2.alive; i++) // up to 80 s
-                    {
-                        sim2.Step();
-                        states.Add(monster.state);
-                        foreach (var u in sim2.Units)
-                        {
-                            if (!u.alive || u.kind == "turret" || u.kind == "structure") continue;
-                            checks2++;
-                            if (footprint.BlockerAt(u.pos) != null) violations2++;
-                        }
-                    }
-                    bool hit = !monster.alive || monster.hp < monster.maxHp;
-                    Check(label, "monster fights back", attack == null && hit && violations2 == 0,
-                        (attack != null ? "attack refused: " + attack + "; " : "") + monster.name + " " + (monster.alive ? "at " + monster.hp.ToString("0") + "/" + monster.maxHp.ToString("0") + " hp" : "defeated")
-                        + ", states seen: " + string.Join(", ", states.ToArray()) + ", character hp " + playerHp.ToString("0") + " → " + p2.hp.ToString("0")
-                        + ", " + checks2 + " positions checked, " + violations2 + " inside walls");
-                }
-                else if (m.entities.Any(e => (e.typeId == "monster" || e.typeId == "boss") && e.runtimeSupported))
-                    Check(label, "monster fights back", false, "the map has monsters but none spawned in the simulation");
+                foreach (var c in SmokeTest.Run(m, nav)) Check(label, c.name, c.ok, c.detail + " (Unity NavMesh)");
             }
             catch (Exception ex)
             {
@@ -417,29 +337,6 @@ namespace EdenStudio.Editor
             {
                 nav.Dispose();
             }
-        }
-
-        /// <summary>A reachable walkable point roughly maxDistance away, kept out of enemy turret range.</summary>
-        static Vec2? WalkTarget(BuildManifest m, INavigator nav, SimUnit player, double maxDistance)
-        {
-            var candidates = new List<Vec2>();
-            foreach (var p in m.paths) foreach (var pt in p.points) candidates.Add(Coords.FromEngine(pt, m.mapHeight));
-            foreach (var e in m.entities) if (!e.blocking) candidates.Add(Coords.FromEngine(e.position, m.mapHeight));
-            int steps = 12;
-            for (int i = 1; i < steps; i++)
-                for (int j = 1; j < steps; j++)
-                    candidates.Add(new Vec2(m.mapWidth * i / steps, m.mapHeight * j / steps));
-            var turrets = m.entities.Where(e => (e.typeId == "turret" || e.typeId == "structure") && e.team != player.team).ToList();
-            var ordered = candidates
-                .Where(c => nav.IsWalkable(c))
-                .Where(c => turrets.All(t => Vec2.Distance(c, Coords.FromEngine(t.position, m.mapHeight)) > t.radius + Props.Num(t.props, "attackRange", 8) + 3))
-                .Select(c => new { c, d = Vec2.Distance(c, player.pos) })
-                .Where(x => x.d >= 8 && x.d <= maxDistance)
-                .OrderByDescending(x => x.d)
-                .Take(40);
-            foreach (var x in ordered)
-                if (nav.FindPath(player.pos, x.c) != null) return x.c;
-            return null;
         }
 
         // ------------------------------------------------------------------ player build
@@ -586,7 +483,7 @@ namespace EdenStudio.Editor
                 Stop();
                 return;
             }
-            var target = WalkTarget(game.Manifest, game.Navigator, pl, 40);
+            var target = SmokeTest.WalkTarget(game.Sim, 40);
             if (target == null)
             {
                 Check(state.scene, "character walks (play mode)", false, "no reachable walk target");
@@ -600,6 +497,7 @@ namespace EdenStudio.Editor
             state.targetX = target.Value.x;
             state.targetY = target.Value.y;
             state.startDistance = Vec2.Distance(pl.pos, target.Value);
+            state.closest = state.startDistance;
             Log("Play mode: walking to " + target.Value + " (" + state.startDistance.ToString("0.0") + " m) at 4× speed.");
             SetPhase("playing");
         }
@@ -613,6 +511,8 @@ namespace EdenStudio.Editor
                 Stop();
                 return;
             }
+            var current = game.Sim.Player;
+            if (current != null && current.alive) state.closest = Math.Min(state.closest, Vec2.Distance(current.pos, new Vec2(state.targetX, state.targetY)));
             if (game.Sim.Time < state.playSeconds && elapsed < PlayTimeoutSeconds && game.Sim.Ended == null) return;
 
             var sim = game.Sim;
@@ -622,7 +522,7 @@ namespace EdenStudio.Editor
             double moved = pl != null ? Vec2.Distance(start, pl.pos) : 0;
             double left = pl != null ? Vec2.Distance(pl.pos, target) : state.startDistance;
             Check(state.scene, "play mode runs", sim.Time >= Math.Min(state.playSeconds, 5), sim.Time.ToString("0.0") + " s of game time in " + elapsed.ToString("0.0") + " s" + (sim.Ended != null ? "; match ended, winner " + sim.Ended.winner : ""));
-            Check(state.scene, "character walks (play mode)", pl != null && moved >= Math.Min(5, state.startDistance * 0.5), "clicked " + target + ": moved " + moved.ToString("0.0") + " m, " + left.ToString("0.0") + " m left");
+            Check(state.scene, "character walks (play mode)", state.closest <= 1.5, "clicked " + target + " (" + state.startDistance.ToString("0.0") + " m away): came within " + state.closest.ToString("0.0") + " m; now " + moved.ToString("0.0") + " m from the start, " + left.ToString("0.0") + " m from the target");
             Check(state.scene, "collision check (play mode)", game.WallChecks > 0 && game.WallViolations == 0, game.WallChecks + " unit positions checked, " + game.WallViolations + " inside walls or water" + (game.LastViolation != null ? " (" + game.LastViolation + ")" : ""));
 
             var views = Object.FindObjectsOfType<EdenUnitView>();

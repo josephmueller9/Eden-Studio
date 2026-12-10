@@ -35,6 +35,14 @@ static class Program
             {
                 Fail(name, "threw " + ex);
             }
+            try
+            {
+                Smoke(dir, name);
+            }
+            catch (Exception ex)
+            {
+                Fail(name + " smoke test", "threw " + ex);
+            }
         }
         Console.WriteLine();
         Console.WriteLine(checks + " checks, " + failures.Count + " failures");
@@ -76,6 +84,15 @@ static class Program
             }
         }
         Console.WriteLine("rng parity: ok");
+    }
+
+    /// <summary>The gameplay smoke test EdenVerify runs in Unity (there on the Unity NavMesh), here on the grid.</summary>
+    static void Smoke(string dir, string name)
+    {
+        var manifest = JsonSerializer.Deserialize<BuildManifest>(File.ReadAllText(Path.Combine(dir, name + ".manifest.json")), JsonOptions);
+        var results = SmokeTest.Run(manifest, NavGrid.FromManifest(manifest, 0.5));
+        foreach (var c in results) Check(name + " smoke test", c.ok, c.name + ": " + c.detail);
+        Console.WriteLine(name + " smoke test: " + string.Join("; ", results.Select(c => (c.ok ? "ok " : "FAIL ") + c.name + " (" + c.detail + ")")));
     }
 
     static Vec2 PlayerPos(Simulation sim)

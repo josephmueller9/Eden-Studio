@@ -104,7 +104,22 @@ function build() {
   map.imports.push(result.record);
   map.reference = { assetId, visible: true, opacity: 0.35, x: 0, y: 0, width: 120, height: 120 };
 
-  // 3. configuration after the import
+  // 3. editing the imported map: the drawn map left both jungles cut off from the lanes (Eden Studio
+  //    warns: "cannot be reached on foot from any player spawn"), so the developer paints two walkable
+  //    trails from each jungle to the nearest lanes. With 180° guided symmetry each trail is painted
+  //    once and its mirrored ghost accepted for the other side.
+  const walkable = { kind: 'category', categoryId: 'cat_walkable' };
+  for (const trail of [
+    [{ x: 59.5, y: 37 }, { x: 60, y: 12 }], // north branch of the upper-left jungle → top lane
+    [{ x: 30, y: 60 }, { x: 11, y: 60 }], // west branch → left lane
+  ]) {
+    const geometry = core.strokeToGeometry(trail, 4);
+    core.paintArea(p, map, geometry, walkable, { merge: true, paintOver: true, name: 'Jungle trail' });
+    const { ghost } = core.paintSymmetry(p, map, geometry, walkable);
+    if (ghost) core.acceptGhost(p, map, ghost, { paintOver: true });
+  }
+
+  // 4. configuration
   const spawns = map.entities.filter((e) => e.typeId === 'player-spawn');
   const blueSpawn = spawns.reduce((a, b) => (a.position.x < b.position.x ? a : b));
   const redSpawn = spawns.find((s) => s !== blueSpawn);

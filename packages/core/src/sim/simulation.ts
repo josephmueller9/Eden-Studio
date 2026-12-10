@@ -307,6 +307,10 @@ export class Simulation {
         const t = this.unit(cmd.targetId);
         if (!t || !t.alive) return 'Nothing to attack there.';
         if (t.team && t.team === pl.team) return 'That unit is on your team.';
+        if (distance(pl.pos, t.pos) > this.reach(pl, t) && !this.nav.findPath(pl.pos, t.pos)) {
+          this.emit({ kind: 'path', text: `No walkable route to ${t.name}.`, subjectId: pl.id, otherId: t.id });
+          return `${t.name} cannot be reached from here: no walkable route.`;
+        }
         pl.targetId = t.id;
         pl.state = 'chasing';
         pl.path = [];

@@ -77,7 +77,8 @@ and the Unity scene. The studio never needs the server or Unity; both are option
   zone › entity, with override/disable at narrower scopes, effective-rule resolution, plain-language
   descriptions, validation, recipes, and runtime-support reports (unsupported rules are marked, never
   silently dropped).
-- **Validation and journey** (`validation.ts`, `journey.ts`): issues with severity and area; the
+- **Validation and journey** (`validation.ts`, `journey.ts`): issues with severity and area (including
+  reachability: things the character must walk to that no player spawn connects to); the
   11-stage development journey with prerequisites that guide instead of block.
 - **History** (`history.ts`): labelled undo/redo steps as Immer patches (300 steps).
 - **Portable files** (`serialize.ts`): `eden-studio/portable` v1, the project plus its assets (base64),
@@ -157,7 +158,8 @@ In Unity, `EdenGame` runs the C# simulation on a Unity NavMesh built at play tim
 
 ## Unity bridge (`unity/com.edenstudio.bridge`)
 
-- `Runtime/Core`: pure C# (no UnityEngine): manifest model, navigation, simulation, footprint checks.
+- `Runtime/Core`: pure C# (no UnityEngine): manifest model, navigation, simulation, footprint checks,
+  and `SmokeTest` (the gameplay smoke test shared by `EdenVerify` and `npm run unity:check`).
 - `Runtime/Unity`: `EdenGame` (play), `EdenHud` (IMGUI HUD, visual settings panel), `EdenCameraRig`,
   `EdenVisuals` (materials, lighting, fog; toon/flat/outline shaders in `Resources/EdenStudio`),
   `EdenPlaceholders`, `EdenMeshes`, `EdenGenerated` (stable id, kind, content hash, recorded generated
