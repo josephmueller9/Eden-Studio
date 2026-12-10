@@ -99,6 +99,15 @@ and the Unity scene. The studio never needs the server or Unity; both are option
 - **Playground** (`playground.ts`): isolated test arenas (art direction playground, navigation,
   monster camp, lane and minions), generated with deterministic ids, never saved into the project.
 
+### Team games and gear (`sim/simulation.ts`, `items.ts`)
+
+`project.match` (schema v2) holds match-wide settings: heroes per team (bots fill the rest), starting
+gold, hero bounty, kill-credit window, away-from-base speed bonus, fog of war, hero levels and
+level-scaled respawn, and the shop rules (full set before the next tier, gear limit by loadout).
+A **loadout** (highest owned tier per slot + starting item) is passed into the simulation from outside
+(`new Simulation(manifest, { loadout })`, C# `new Simulation(..., loadout, startingItemId)`), so an RPG
+character save can drive the MOBA shop without Eden Studio knowing about the RPG.
+
 ## Studio (`apps/studio`)
 
 - **State** (`lib/store.ts`): the open project with history; every change is a labelled `update`;

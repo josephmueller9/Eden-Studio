@@ -429,6 +429,34 @@ waits for monsters with a delayed first spawn and walks into vision before attac
 Still to do: drawing drops / fog / lanterns in the playtest and in Unity, the Match settings form,
 and the Heroes of Eden project built from the keyed map.
 
+## Gear shop and the RPG loadout (2026-12-10)
+
+The developer described the Heroes of Eden shop. Built as general pieces:
+
+- **Equipment**: items get a slot, tier, required level, stats (`ITEM_STATS`), a consumable heal over time
+  and a unique passive (`ITEM_PASSIVES`: lifesteal, extra gold, low-HP shield, wider vision). One item per
+  slot; buying another replaces it. Damage, defense, HP, attack speed % and move speed % count in combat.
+  Mana, mana per second, magic damage % and cooldown reduction % are stored but marked "not in test
+  play yet" (there are no spells in the simulation).
+- **Tier sets**: `tierLadder` / the "Make a tier set" form create tier 1..N from tier-1 stats and the % each
+  tier is stronger than the one before; chosen stats (move speed for Heroes of Eden) stay the same.
+- **Full set before the next tier** (`match.tierRequiresFullSet`): tier X needs every gear slot at tier X−1.
+  It is a designer setting in Eden Studio; players of the game cannot change it.
+- **RPG loadout** (`match.shopGearLimit`, `match.loadout`): the developer's game is an RPG in which the MOBA
+  is one part; a character may only buy gear tiers it owns in the RPG and starts wearing its necklace. The
+  simulation (TS option `loadout`, C# constructor `loadout`/`startingItemId`) takes the character's loadout
+  from outside, so the RPG save can pass it in later. For testing the default is "every tier".
+- Potions: consumables go to the bag; the playtest HUD has a Use button.
+
+Parity: `gear-shop` and `gear-loadout` scenarios (buying, refusals, replacement, shield, potion, loadout
+lock, starting necklace) match exactly in TS and C#. Unit tests: `gear.test.ts`.
+
+Playtest: dropped gold is drawn as coins with the amount in blue (your team's), red (the enemy's) or
+white (anyone's, after the lock); fog of war darkens what the team does not see and hides enemies;
+lantern rings take the owning team's colour; bots have team-coloured rings. `teamGame.spec.ts` checks it.
+Match rules (every `match` setting, the gear limit and the test loadout) have their own tab under
+Templates & data.
+
 ## Constitution conflicts
 
 None so far. Two places where technical reality shaped the choice closest to the rule:

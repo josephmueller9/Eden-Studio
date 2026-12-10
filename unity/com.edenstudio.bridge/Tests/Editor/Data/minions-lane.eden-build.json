@@ -8,7 +8,7 @@
  "mapId": "map_7qtg3elk02",
  "mapName": "Lane test",
  "generatedAt": "2026-01-01T00:00:00.000Z",
- "contentHash": "3a4ce8af",
+ "contentHash": "3cc0597d",
  "mapWidth": 80,
  "mapHeight": 80,
  "coordinateNote": "Meters, Y up. Map (x, y) -> engine (x, 0, mapHeight - y). Yaw: degrees clockwise from +Z.",
@@ -804,7 +804,11 @@
   "xpPerLevel": 0,
   "maxLevel": 20,
   "respawnAtLevel1": 5,
-  "respawnAtMaxLevel": 0
+  "respawnAtMaxLevel": 0,
+  "tierRequiresFullSet": false,
+  "shopGearLimit": "all-owned",
+  "loadoutTiers": [],
+  "loadoutStartingItemId": ""
  },
  "visual": {
   "name": "Default look",

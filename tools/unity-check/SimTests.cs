@@ -166,6 +166,21 @@ static class Program
                     Check(name, r == results[resultIndex], "interact result '" + r + "' vs TS '" + results[resultIndex] + "'");
                     resultIndex++;
                 }
+                else if (op.TryGetProperty("buy", out var buy))
+                {
+                    var v = Nearest(PlayerPos(sim), manifest.entities.Where(e => e.typeId == "vendor").Select(e => new KeyValuePair<string, Vec2>(e.id, Coords.FromEngine(e.position, manifest.mapHeight))));
+                    var item = manifest.items.FirstOrDefault(i => i.name == buy.GetString());
+                    string r = v == null || item == null ? "no target" : (sim.Buy(v, item.id) ?? "");
+                    Check(name, r == results[resultIndex], "buy result '" + r + "' vs TS '" + results[resultIndex] + "'");
+                    resultIndex++;
+                }
+                else if (op.TryGetProperty("use", out var use))
+                {
+                    var item = manifest.items.FirstOrDefault(i => i.name == use.GetString());
+                    string r = item == null ? "no target" : (sim.Use(item.id) ?? "");
+                    Check(name, r == results[resultIndex], "use result '" + r + "' vs TS '" + results[resultIndex] + "'");
+                    resultIndex++;
+                }
                 else if (op.TryGetProperty("run", out var run))
                 {
                     int n = (int)Math.Floor(run.GetDouble() / 0.05 + 0.5);
@@ -269,6 +284,9 @@ static class Program
             Check(who, Math.Abs(u.gold - e.GetProperty("gold").GetDouble()) < 0.02, "gold " + F(u.gold) + " vs TS " + F(e.GetProperty("gold").GetDouble()));
             Check(who, Math.Abs(u.xp - e.GetProperty("xp").GetDouble()) < 0.02, "xp " + F(u.xp) + " vs TS " + F(e.GetProperty("xp").GetDouble()));
             Check(who, u.inventory.Count == e.GetProperty("items").GetInt32(), "items " + u.inventory.Count);
+            Check(who, Math.Abs(u.maxHp - e.GetProperty("maxHp").GetDouble()) < 0.02, "maxHp " + F(u.maxHp) + " vs TS " + F(e.GetProperty("maxHp").GetDouble()));
+            Check(who, string.Join(",", u.equipped) == e.GetProperty("equipped").GetString(), "equipped " + string.Join(",", u.equipped) + " vs TS " + e.GetProperty("equipped").GetString());
+            Check(who, Math.Abs(u.shield - e.GetProperty("shield").GetDouble()) < 0.02, "shield " + F(u.shield) + " vs TS " + F(e.GetProperty("shield").GetDouble()));
         }
         Check(scope, sim.Log.Count == snap.GetProperty("log").GetInt32(), "event count " + sim.Log.Count + " vs TS " + snap.GetProperty("log").GetInt32());
     }

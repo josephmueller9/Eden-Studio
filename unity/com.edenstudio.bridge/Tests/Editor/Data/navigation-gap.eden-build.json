@@ -8,7 +8,7 @@
  "mapId": "map_6lo7q90f02",
  "mapName": "Navigation test",
  "generatedAt": "2026-01-01T00:00:00.000Z",
- "contentHash": "1fc9623e",
+ "contentHash": "a236a862",
  "mapWidth": 40,
  "mapHeight": 40,
  "coordinateNote": "Meters, Y up. Map (x, y) -> engine (x, 0, mapHeight - y). Yaw: degrees clockwise from +Z.",
@@ -1253,7 +1253,11 @@
   "xpPerLevel": 0,
   "maxLevel": 20,
   "respawnAtLevel1": 5,
-  "respawnAtMaxLevel": 0
+  "respawnAtMaxLevel": 0,
+  "tierRequiresFullSet": false,
+  "shopGearLimit": "all-owned",
+  "loadoutTiers": [],
+  "loadoutStartingItemId": ""
  },
  "visual": {
   "name": "Default look",

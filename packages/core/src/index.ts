@@ -22,3 +22,4 @@ export * from './sim/nav.js';
 export * from './sim/simulation.js';
 export * from './edit.js';
 export * from './playground.js';
+export * from './items.js';

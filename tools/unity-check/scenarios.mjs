@@ -9,6 +9,8 @@
  *   { interact: '<entity typeId>' }     interact with the nearest entity of that type
  *   { run: seconds }                    step the simulation (dt 0.05)
  *   { steps: n }                        step n times
+ *   { buy: '<item name>' }              buy from the nearest vendor
+ *   { use: '<item name>' }              use an item from the bag
  *   { snap: true }                      record a snapshot (units + log length)
  */
 import { readFileSync } from 'node:fs';
@@ -23,6 +25,44 @@ export function scenarios(core) {
 
   // A whole team match with bots on every hero (gold drops, kill credit, bosses, lanterns, fog of war).
   list.push({ name: 'team-game-autoplay', project: createArena('team-game'), seed: 5, autoplay: true, ops: [...repeat(8, [{ run: 15 }, { snap: true }])] });
+
+  // Gear shop: slots, tiers, the full-set rule, level requirement, necklace passives, a potion; then a fight.
+  const shop = createArena('team-game');
+  shop.match = { ...shop.match, teamSize: 1, startingGold: 20000, tierRequiresFullSet: true };
+  const ladder = (slot, name, baseStats) => core.tierLadder({ slot, name, tiers: 3, price: 300, levelPerTier: 0, baseStats, growth: [130, 120], fixedStats: ['moveSpeedPercent'] });
+  shop.items.push(
+    ...ladder('weapon', 'Weapon', { damage: 10 }),
+    ...ladder('chest', 'Chest', { armor: 3, maxHp: 60 }),
+    ...ladder('greaves', 'Greaves', { armor: 1, moveSpeedPercent: 4 }),
+    { id: 'itm_lvl', name: 'Crown', rarity: 'epic', stats: { armor: 1 }, price: 100, slot: 'crown', requiredLevel: 2 },
+    { id: 'itm_neck_life', name: 'Lifesteal necklace', rarity: 'rare', stats: { damage: 2 }, price: 450, slot: 'necklace', passive: { kind: 'lifesteal', amount: 10 } },
+    { id: 'itm_neck_shield', name: 'Shield necklace', rarity: 'rare', stats: { maxHp: 30 }, price: 450, slot: 'necklace', passive: { kind: 'low-hp-shield', amount: 200, threshold: 30, cooldown: 60 } },
+    { id: 'itm_potion', name: 'Healing potion', rarity: 'common', stats: {}, price: 50, consumable: { heal: 150, duration: 10 } },
+  );
+  const vendor = shop.maps[0].entities.find((e) => e.typeId === 'vendor');
+  vendor.overrides = { ...vendor.overrides, inventory: shop.items.map((i) => i.id) };
+  list.push({
+    name: 'gear-shop',
+    project: shop,
+    seed: 6,
+    ops: [
+      { buy: 'Weapon T2' }, { buy: 'Weapon T1' }, { buy: 'Chest T1' }, { buy: 'Weapon T2' }, { buy: 'Greaves T1' }, { buy: 'Weapon T2' },
+      { buy: 'Weapon T1' }, { buy: 'Crown' }, { buy: 'Lifesteal necklace' }, { buy: 'Healing potion' }, { buy: 'Healing potion' }, { snap: true }, { run: 4 },
+      { attack: 'minion' }, { run: 20 }, { snap: true },
+      { move: [6, 54] }, { run: 6 }, { buy: 'Shield necklace' }, { move: [44, 16] }, { run: 14 }, { snap: true }, { move: [6, 54] },
+      { use: 'Healing potion' }, { use: 'Weapon T2' }, { run: 4 }, { snap: true }, { run: 8 }, { snap: true },
+    ],
+  });
+
+  // The same shop limited by a character loadout (RPG-owned tiers) and a starting necklace.
+  const locked = structuredClone(shop);
+  locked.match = { ...locked.match, shopGearLimit: 'loadout', loadout: { tiers: { weapon: 1, chest: 2, greaves: 2 }, startingItemId: 'itm_neck_shield' } };
+  list.push({
+    name: 'gear-loadout',
+    project: locked,
+    seed: 7,
+    ops: [{ buy: 'Weapon T1' }, { buy: 'Chest T1' }, { buy: 'Greaves T1' }, { buy: 'Weapon T2' }, { buy: 'Chest T2' }, { buy: 'Greaves T2' }, { buy: 'Lifesteal necklace' }, { run: 2 }, { snap: true }],
+  });
 
   list.push({
     name: 'navigation-gap',
@@ -130,6 +170,9 @@ export function snapshot(sim) {
       gold: r3(u.currencies?.gold ?? u.gold ?? 0),
       xp: r3(u.xp),
       items: u.inventory.length,
+      maxHp: r3(u.maxHp),
+      equipped: (u.equipped ?? []).join(','),
+      shield: r3(u.shield ?? 0),
     })),
   };
 }
@@ -161,6 +204,13 @@ export function runReference(core, manifest, sc) {
     } else if (op.interact) {
       const t = nearest(sim, manifest.entities.filter((e) => e.typeId === op.interact).map((e) => ({ id: e.id, x: e.position.x, y: manifest.mapHeight - e.position.z })));
       results.push(t ? sim.issue({ type: 'interact', entityId: t.id }) : 'no target');
+    } else if (op.buy) {
+      const v = nearest(sim, manifest.entities.filter((e) => e.typeId === 'vendor').map((e) => ({ id: e.id, x: e.position.x, y: manifest.mapHeight - e.position.z })));
+      const item = manifest.items.find((i) => i.name === op.buy);
+      results.push(v && item ? sim.issue({ type: 'buy', vendorId: v.id, itemId: item.id }) : 'no target');
+    } else if (op.use) {
+      const item = manifest.items.find((i) => i.name === op.use);
+      results.push(item ? sim.issue({ type: 'use', itemId: item.id }) : 'no target');
     } else if (op.run) sim.run(op.run);
     else if (op.steps) for (let i = 0; i < op.steps; i++) sim.step();
     else if (op.snap) snaps.push(snapshot(sim));

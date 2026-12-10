@@ -153,6 +153,9 @@ export function defaultMatch(): MatchConfig {
     maxLevel: 20,
     respawnAtLevel1: 5,
     respawnAtMaxLevel: 0,
+    tierRequiresFullSet: false,
+    shopGearLimit: 'all-owned',
+    loadout: { tiers: {}, startingItemId: '' },
   };
 }
 

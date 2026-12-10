@@ -10,7 +10,7 @@
  * The Unity runtime in the bridge package implements the same semantics.
  */
 import { createRng } from '../ids.js';
-import { fromEngine, propValue, type BuildEntity, type BuildManifest, type BuildProp, type BuildRule, type BuildZone } from '../build.js';
+import { fromEngine, propValue, type BuildEntity, type BuildItem, type BuildManifest, type BuildProp, type BuildRule, type BuildZone } from '../build.js';
 import type { PropertyValue, Vec2 } from '../schema.js';
 import { defaultRegistry, type Registry } from '../registry.js';
 import { NavGrid, SightGrid } from './nav.js';
@@ -77,6 +77,13 @@ export interface SimUnit {
   heading: Vec2 | null;
   /** Bot: index into its team's lanes. */
   laneSlot: number;
+  /** Equipped item ids (one per slot), in the order the slots were first filled. */
+  equipped: string[];
+  /** Damage absorbed before HP (low-HP shield passive). */
+  shield: number;
+  shieldReadyAt: number;
+  /** Heals over time (potions). */
+  heals: { perSecond: number; until: number }[];
 }
 
 /** Gold lying on the ground. */
@@ -133,6 +140,7 @@ export type SimCommand =
   | { type: 'attack'; targetId: string }
   | { type: 'interact'; entityId: string }
   | { type: 'buy'; vendorId: string; itemId: string }
+  | { type: 'use'; itemId: string }
   | { type: 'stop' };
 
 interface MonsterSpawner {
@@ -171,6 +179,9 @@ export interface SimulationOptions {
   playerTeam?: string;
   /** Let a bot control the developer's hero too (automated tests of a whole match). */
   autoplay?: boolean;
+  /** The controlled character's loadout (overrides the project's test loadout), e.g. from an RPG save. */
+  loadout?: { tiers: Record<string, number>; startingItemId?: string };
+
 }
 
 export class Simulation {
@@ -202,6 +213,9 @@ export class Simulation {
   private visible = new Map<string, Set<string>>();
   private nextVisionAt = 0;
   private autoplay = false;
+  private itemById = new Map<string, BuildItem>();
+  private loadoutTiers: { key: string; value: number }[] = [];
+  private loadoutStartingItemId = '';
 
   constructor(manifest: BuildManifest, options: SimulationOptions = {}) {
     this.manifest = manifest;
@@ -210,6 +224,15 @@ export class Simulation {
     this.nav = NavGrid.fromManifest(manifest, options.cellSize ?? 0.5);
     this.sight = this.match.visionEnabled ? SightGrid.fromManifest(manifest, options.cellSize ?? 0.5) : null;
     this.autoplay = !!options.autoplay;
+    for (const it of manifest.items) this.itemById.set(it.id, it);
+    const lo = options.loadout;
+    if (lo) {
+      this.loadoutTiers = Object.entries(lo.tiers).map(([key, value]) => ({ key, value }));
+      this.loadoutStartingItemId = lo.startingItemId ?? '';
+    } else {
+      this.loadoutTiers = this.match.loadoutTiers ?? [];
+      this.loadoutStartingItemId = this.match.loadoutStartingItemId ?? '';
+    }
     for (const z of manifest.zones) {
       const tris: Vec2[][] = [];
       for (let i = 0; i < z.triangles.length; i += 3) {
@@ -235,7 +258,13 @@ export class Simulation {
     if (spawn) {
       const u = this.makeHero(spawn, spawn.team || playerTeam || 'player', 'Player', false);
       this.playerId = u.id;
-      this.addUnit(u, 'Player spawned');
+      const start = this.itemById.get(this.loadoutStartingItemId);
+      if (start && start.slot) {
+        u.equipped.push(start.id);
+        this.refreshMaxHp(u);
+        u.hp = u.maxHp;
+      }
+      this.addUnit(u, start && start.slot ? `Player spawned wearing ${start.name}` : 'Player spawned');
       // team games: every team with a spawn gets teamSize heroes; all but the developer's are bots
       const size = Math.max(1, Math.round(this.match.teamSize));
       if (size > 1) {
@@ -289,6 +318,10 @@ export class Simulation {
         maxLevel: 20,
         respawnAtLevel1: 5,
         respawnAtMaxLevel: 0,
+        tierRequiresFullSet: false,
+        shopGearLimit: 'all-owned',
+        loadoutTiers: [],
+        loadoutStartingItemId: '',
       }
     );
   }
@@ -373,6 +406,10 @@ export class Simulation {
       damageLog: [],
       heading: null,
       laneSlot: 0,
+      equipped: [],
+      shield: 0,
+      shieldReadyAt: 0,
+      heals: [],
       ...o,
     };
     if (kind === 'structure') u.damage = 0;
@@ -435,6 +472,8 @@ export class Simulation {
         return this.interact(pl, cmd.entityId);
       case 'buy':
         return this.buy(pl, cmd.vendorId, cmd.itemId);
+      case 'use':
+        return this.useItem(pl, cmd.itemId);
     }
   }
 
@@ -449,6 +488,10 @@ export class Simulation {
     for (const u of [...this.units]) {
       if (!u.alive) continue;
       u.buffs = u.buffs.filter((b) => b.until > this.time);
+      if (u.heals.length) {
+        for (const h of u.heals) u.hp = Math.min(u.maxHp, u.hp + h.perSecond * dt);
+        u.heals = u.heals.filter((h) => h.until > this.time + 1e-9);
+      }
       u.attackCooldown = Math.max(0, u.attackCooldown - dt);
       switch (u.kind) {
         case 'player':
@@ -560,6 +603,8 @@ export class Simulation {
       u.lanePoints = [];
       u.laneIndex = 0;
       u.heading = null;
+      u.shield = 0;
+      u.heals = [];
       if (u.kind === 'player') {
         const spawn = this.manifest.entities.find((e) => e.typeId === 'player-spawn' && e.team === u.team) ?? this.manifest.entities.find((e) => e.typeId === 'player-spawn');
         if (spawn) u.pos = this.nav.nearestWalkable(this.entityPos(spawn), 8) ?? this.entityPos(spawn);
@@ -618,6 +663,11 @@ export class Simulation {
       if (b.stat !== stat) continue;
       if (b.mode === 'percent') pct += b.amount;
       else flat += b.amount;
+    }
+    if (u.equipped.length) {
+      if (stat === 'damage' || stat === 'armor') flat += this.itemStat(u, stat);
+      else if (stat === 'attackSpeed') pct += this.itemStat(u, 'attackSpeedPercent') / 100;
+      else if (stat === 'moveSpeed') pct += this.itemStat(u, 'moveSpeedPercent') / 100;
     }
     return Math.max(0, (base + flat) * (1 + pct));
   }
@@ -749,8 +799,25 @@ export class Simulation {
       return;
     }
     const armor = ignoreArmor ? 0 : this.statWithBuffs(t, 'armor', t.armor);
-    const dealt = (amount * 100) / (100 + armor);
+    let dealt = (amount * 100) / (100 + armor);
+    if (t.shield > 0) {
+      const absorbed = Math.min(t.shield, dealt);
+      t.shield -= absorbed;
+      dealt -= absorbed;
+    }
     t.hp -= dealt;
+    if (source && source.kind === 'player' && source.alive && dealt > 0) {
+      const steal = this.passiveAmount(source, 'lifesteal');
+      if (steal > 0) source.hp = Math.min(source.maxHp, source.hp + (dealt * steal) / 100);
+    }
+    if (t.kind === 'player' && t.hp > 0) {
+      const sh = this.passiveItem(t, 'low-hp-shield');
+      if (sh && t.hp < (t.maxHp * sh.passiveThreshold) / 100 && this.time >= t.shieldReadyAt) {
+        t.shield = sh.passiveAmount;
+        t.shieldReadyAt = this.time + sh.passiveCooldown;
+        this.emit({ kind: 'reward', text: `${t.name}'s ${sh.name} raised a ${sh.passiveAmount} HP shield.`, subjectId: t.id });
+      }
+    }
     if (source) {
       if (source.kind === 'player' && (t.kind === 'player' || t.kind === 'monster' || t.kind === 'boss')) {
         t.damageLog.push({ by: source.id, t: this.time });
@@ -1124,7 +1191,7 @@ export class Simulation {
     if (!this.sight) return true;
     for (const v of this.units) {
       if (!v.alive || v.team !== team) continue;
-      const r = v.kind === 'capture' ? num(this.spawnerProps(v), 'visionRadius', 10) : this.match.unitVisionRadius;
+      const r = this.visionRadius(v);
       if (distance(v.pos, p) <= r && this.sight.clear(v.pos, p)) return true;
     }
     return false;
@@ -1140,7 +1207,7 @@ export class Simulation {
       for (const t of this.units) {
         if (!t.alive || t.team === team) continue;
         for (const v of viewers) {
-          const r = v.kind === 'capture' ? num(this.spawnerProps(v), 'visionRadius', 10) : this.match.unitVisionRadius;
+          const r = this.visionRadius(v);
           if (distance(v.pos, t.pos) <= r + t.radius && this.sight.clear(v.pos, t.pos)) {
             seen.add(t.id);
             break;
@@ -1307,12 +1374,101 @@ export class Simulation {
     const price = Math.round(item.price * num(v.props, 'priceMultiplier', 1) * this.statWithBuffs(pl, 'shopPrice', 1));
     const have = pl.currencies.gold ?? 0;
     if (have < price) return `Not enough gold (${have} of ${price}).`;
+    const level = this.level(pl);
+    if (item.requiredLevel > 0 && level < item.requiredLevel) return `${item.name} needs level ${item.requiredLevel} (you are level ${level}).`;
+    let old: BuildItem | undefined;
+    if (item.slot && item.heal <= 0) {
+      old = pl.equipped.map((id) => this.itemById.get(id)).find((x) => x && x.slot === item.slot);
+      if (old && old.id === item.id) return `You already wear ${item.name}.`;
+      if (old && item.tier > 0 && old.tier >= item.tier) return `You already wear a better ${item.slot} (${old.name}).`;
+      if (this.match.tierRequiresFullSet && item.tier > 1) {
+        const missing = this.gearSlots().filter((s) => this.equippedTier(pl, s) < item.tier - 1);
+        if (missing.length) return `Tier ${item.tier} needs every gear slot at tier ${item.tier - 1} or higher first (still lower: ${missing.join(', ')}).`;
+      }
+      if (this.match.shopGearLimit === 'loadout' && item.tier > 0) {
+        const cap = this.loadoutTier(item.slot);
+        if (item.tier > cap) return `${item.name} is locked: your character owns ${item.slot} up to tier ${cap}.`;
+      }
+    }
     pl.currencies.gold = have - price;
     pl.gold = pl.currencies.gold;
-    pl.inventory.push(item.id);
-    this.emit({ kind: 'reward', text: `${pl.name} bought ${item.name} for ${price} gold.`, subjectId: pl.id });
+    if (item.slot && item.heal <= 0) {
+      if (old) pl.equipped[pl.equipped.indexOf(old.id)] = item.id;
+      else pl.equipped.push(item.id);
+      this.refreshMaxHp(pl);
+    } else pl.inventory.push(item.id);
+    this.emit({ kind: 'reward', text: `${pl.name} bought ${item.name} for ${price} gold${old ? ` (replaces ${old.name})` : ''}.`, subjectId: pl.id });
     return null;
   }
+
+  private useItem(pl: SimUnit, itemId: string): string | null {
+    const i = pl.inventory.indexOf(itemId);
+    const item = this.itemById.get(itemId);
+    if (i < 0 || !item) return 'You do not have that item.';
+    if (item.heal <= 0) return `${item.name} cannot be used.`;
+    pl.inventory.splice(i, 1);
+    if (item.healDuration > 0) pl.heals.push({ perSecond: item.heal / item.healDuration, until: this.time + item.healDuration });
+    else pl.hp = Math.min(pl.maxHp, pl.hp + item.heal);
+    this.emit({ kind: 'reward', text: `${pl.name} used ${item.name}: +${item.heal} HP${item.healDuration > 0 ? ` over ${item.healDuration} s` : ''}.`, subjectId: pl.id });
+    return null;
+  }
+
+  // ------------------------------------------------------------------ equipment
+
+  /** Sum of one stat over a unit's equipped items. */
+  itemStat(u: SimUnit, key: string): number {
+    let v = 0;
+    for (const id of u.equipped) {
+      const s = this.itemById.get(id)?.stats.find((x) => x.key === key);
+      if (s) v += s.value;
+    }
+    return v;
+  }
+
+  private passiveItem(u: SimUnit, kind: string): BuildItem | undefined {
+    for (const id of u.equipped) {
+      const it = this.itemById.get(id);
+      if (it && it.passive === kind) return it;
+    }
+    return undefined;
+  }
+
+  private passiveAmount(u: SimUnit, kind: string): number {
+    return u.equipped.length ? (this.passiveItem(u, kind)?.passiveAmount ?? 0) : 0;
+  }
+
+  /** Slots that have tiered items (the gear the full-set rule looks at). */
+  gearSlots(): string[] {
+    const out: string[] = [];
+    for (const it of this.manifest.items) if (it.slot && it.tier > 0 && it.heal <= 0 && !out.includes(it.slot)) out.push(it.slot);
+    return out;
+  }
+
+  /** Highest tier of a slot the controlled character owns (loadout). */
+  loadoutTier(slot: string): number {
+    return this.loadoutTiers.find((t) => t.key === slot)?.value ?? 0;
+  }
+
+  equippedTier(u: SimUnit, slot: string): number {
+    for (const id of u.equipped) {
+      const it = this.itemById.get(id);
+      if (it && it.slot === slot) return it.tier;
+    }
+    return 0;
+  }
+
+  private refreshMaxHp(u: SimUnit): void {
+    const before = u.maxHp;
+    u.maxHp = this.manifest.player.maxHp + this.itemStat(u, 'maxHp');
+    if (u.maxHp > before) u.hp += u.maxHp - before;
+    u.hp = Math.min(u.hp, u.maxHp);
+  }
+
+  private visionRadius(v: SimUnit): number {
+    if (v.kind === 'capture') return num(this.spawnerProps(v), 'visionRadius', 10);
+    return this.match.unitVisionRadius + (v.kind === 'player' ? this.passiveAmount(v, 'vision-bonus') : 0);
+  }
+
 
   private pseudoUnit(e: BuildEntity): SimUnit {
     return this.makeUnit('structure', e, { id: e.id, kind: e.typeId as UnitKind });
@@ -1321,6 +1477,10 @@ export class Simulation {
   // ------------------------------------------------------------------ rewards
 
   private giveCurrency(u: SimUnit, currencyId: string, amount: number, why: string): void {
+    if (currencyId === 'gold' && u.kind === 'player') {
+      const bonus = this.passiveAmount(u, 'gold-bonus');
+      if (bonus > 0) amount = Math.round(amount * (1 + bonus / 100));
+    }
     u.currencies[currencyId] = (u.currencies[currencyId] ?? 0) + amount;
     if (currencyId === 'gold') u.gold = u.currencies[currencyId];
     const name = this.manifest.currencies.find((c) => c.id === currencyId)?.name ?? currencyId;

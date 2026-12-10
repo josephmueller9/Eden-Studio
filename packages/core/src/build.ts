@@ -172,6 +172,12 @@ export interface BuildMatch {
   maxLevel: number;
   respawnAtLevel1: number;
   respawnAtMaxLevel: number;
+  tierRequiresFullSet: boolean;
+  /** 'all-owned' | 'loadout' */
+  shopGearLimit: string;
+  /** Loadout: highest owned tier per gear slot (key = slot, value = tier). */
+  loadoutTiers: BuildItemStat[];
+  loadoutStartingItemId: string;
 }
 
 export interface BuildVisual {
@@ -212,11 +218,30 @@ export interface BuildNamed {
   name: string;
 }
 
+export interface BuildItemStat {
+  key: string;
+  value: number;
+}
+
 export interface BuildItem {
   id: string;
   name: string;
   rarity: string;
   price: number;
+  /** '' = not equipment. */
+  slot: string;
+  /** 0 = no tier. */
+  tier: number;
+  requiredLevel: number;
+  stats: BuildItemStat[];
+  /** Consumable: total HP healed over healDuration seconds when used (0 = not consumable). */
+  heal: number;
+  healDuration: number;
+  /** '' = none; otherwise an ItemPassiveKind. */
+  passive: string;
+  passiveAmount: number;
+  passiveThreshold: number;
+  passiveCooldown: number;
 }
 
 export interface BuildLootEntry {
@@ -562,11 +587,28 @@ export function buildManifest(project: EdenProject, mapId: string, options: Buil
     zones,
     rules,
     player,
-    match: { ...defaultMatch(), ...(project.match ?? {}) },
+    match: buildMatch(project),
     visual,
     teams: project.teams.map((t) => ({ ...t })),
     currencies: project.currencies.map((c) => ({ id: c.id, name: c.name })),
-    items: project.items.map((i) => ({ id: i.id, name: i.name, rarity: i.rarity, price: i.price ?? 0 })),
+    items: project.items.map((i) => ({
+      id: i.id,
+      name: i.name,
+      rarity: i.rarity,
+      price: i.price ?? 0,
+      slot: i.slot ?? '',
+      tier: i.tier ?? 0,
+      requiredLevel: i.requiredLevel ?? 0,
+      stats: Object.entries(i.stats ?? {})
+        .filter(([, v]) => typeof v === 'number' && Number.isFinite(v))
+        .map(([key, value]) => ({ key, value: value as number })),
+      heal: i.consumable?.heal ?? 0,
+      healDuration: i.consumable?.duration ?? 0,
+      passive: i.passive?.kind ?? '',
+      passiveAmount: i.passive?.amount ?? 0,
+      passiveThreshold: i.passive?.threshold ?? 30,
+      passiveCooldown: i.passive?.cooldown ?? 60,
+    })),
     lootTables: project.lootTables.map((l) => ({ id: l.id, name: l.name, ownership: l.ownership, entries: l.entries.map((e) => ({ kind: e.kind, refId: e.refId, chance: e.chance, min: e.min, max: e.max })) })),
     buffs: project.buffs.map((b) => ({ ...b, stacking: b.stacking ?? 'refresh' })),
     agentRadius: pe.character.radius,
@@ -640,4 +682,15 @@ export function navigableGeometry(manifest: BuildManifest): PolygonGeom[] {
   }
   const area = unionGeometry(tris);
   return offsetGeometry(area, -manifest.agentRadius);
+}
+
+function buildMatch(project: EdenProject): BuildMatch {
+  const { loadout, ...m } = { ...defaultMatch(), ...(project.match ?? {}) };
+  const lo = loadout ?? { tiers: {}, startingItemId: '' };
+  return {
+    ...m,
+    shopGearLimit: m.shopGearLimit ?? 'all-owned',
+    loadoutTiers: Object.entries(lo.tiers ?? {}).map(([key, value]) => ({ key, value })),
+    loadoutStartingItemId: lo.startingItemId ?? '',
+  };
 }

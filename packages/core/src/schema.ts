@@ -291,8 +291,31 @@ export interface ItemDef {
   name: string;
   rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
   description?: string;
+  /** Stat bonuses while equipped; keys from ITEM_STATS (for example damage, armor, maxHp). */
   stats: PropertyBag;
   price?: number;
+  /** Equipment slot (weapon, helm, ...). A hero wears one item per slot; buying another replaces it. */
+  slot?: string;
+  /** Tier within its slot (1 = first). Used by the "full set before the next tier" shop rule. */
+  tier?: number;
+  /** Hero level needed to buy it. */
+  requiredLevel?: number;
+  /** Consumable (for example a potion): goes to the bag and heals over time when used. */
+  consumable?: { heal: number; duration: number };
+  /** A unique passive effect while equipped. */
+  passive?: ItemPassive;
+}
+
+export type ItemPassiveKind = 'lifesteal' | 'gold-bonus' | 'low-hp-shield' | 'vision-bonus';
+
+export interface ItemPassive {
+  kind: ItemPassiveKind;
+  /** lifesteal: % of damage dealt healed; gold-bonus: % extra gold; low-hp-shield: shield HP; vision-bonus: extra metres. */
+  amount: number;
+  /** low-hp-shield: HP % below which the shield appears. */
+  threshold?: number;
+  /** low-hp-shield: seconds before it can appear again. */
+  cooldown?: number;
 }
 
 export interface LootEntry {
@@ -390,6 +413,22 @@ export interface MatchConfig {
   respawnAtLevel1: number;
   /** ... rising evenly to this many seconds at the highest level. 0 = use the player settings' respawn time. */
   respawnAtMaxLevel: number;
+  /** Shop rule: tier X of any gear can only be bought when every gear slot holds tier X-1 or higher. */
+  tierRequiresFullSet: boolean;
+  /**
+   * Which gear tiers the match shop sells. 'all-owned': every tier (testing). 'loadout': only up to the
+   * tier the character owns in each slot (for example from an RPG character outside the match).
+   */
+  shopGearLimit: 'all-owned' | 'loadout';
+  /** The test character's loadout, used when shopGearLimit is 'loadout' (a game passes the real one in). */
+  loadout: GearLoadout;
+}
+
+/** What a character brings into a match: highest owned tier per gear slot and the item worn at the start. */
+export interface GearLoadout {
+  tiers: Record<string, number>;
+  /** Item equipped when the match starts (for example the necklace the character wears); '' = none. */
+  startingItemId: string;
 }
 
 export type VisualStyle = 'realistic' | 'cel' | 'flat' | 'painterly' | 'stylized';

@@ -62,6 +62,7 @@ machine).
 | `sync.spec.ts` | two devices: one-tap connect link, copy project, merge, conflict choice, safety snapshot, offline edit kept and sent later |
 | `visual.spec.ts` | art playground: style, palette, lighting, shadows, outlines change the rendered pixels, persist, and reach the Unity manifest |
 | `unity.spec.ts` | Unity project zip (bridge package identical to the repository incl. `.meta`, manifests, auto-generation list, test framework); live connection with a stand-in for the Unity bridge: commands wait while Unity is away, are delivered on reconnect, the studio syncs before generating, stable ids, results and report shown |
+| `teamGame.spec.ts` | team-game test scene: 3 heroes per team with bots, dropped gold label colours, fog of war, claiming a lantern, the Match rules tab |
 | `example.spec.ts` | the example project imports through the home page, builds for Unity without warnings, and plays in the browser |
 
 ### Unity bridge without Unity (`npm run unity:check`)

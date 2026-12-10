@@ -73,12 +73,24 @@ namespace EdenStudio.Core
         /// <summary>Direction of the last movement step (away-from-base speed bonus).</summary>
         public Vec2? heading;
         public int laneSlot;
+        /// <summary>Equipped item ids (one per slot), in the order the slots were first filled.</summary>
+        public List<string> equipped = new List<string>();
+        /// <summary>Damage absorbed before HP (low-HP shield passive).</summary>
+        public double shield;
+        public double shieldReadyAt;
+        public List<HealOverTime> heals = new List<HealOverTime>();
 
         public double Currency(string id)
         {
             double v;
             return currencies.TryGetValue(id, out v) ? v : 0;
         }
+    }
+
+    public sealed class HealOverTime
+    {
+        public double perSecond;
+        public double until;
     }
 
     public sealed class DamageEntry
@@ -163,6 +175,9 @@ namespace EdenStudio.Core
         readonly Dictionary<string, HashSet<string>> visible = new Dictionary<string, HashSet<string>>();
         double nextVisionAt;
         readonly bool autoplay;
+        readonly Dictionary<string, BuildItem> itemById = new Dictionary<string, BuildItem>();
+        readonly List<BuildItemStat> loadoutTiers;
+        readonly string loadoutStartingItemId;
 
         sealed class MonsterSpawner
         {
@@ -197,13 +212,27 @@ namespace EdenStudio.Core
             public BuildZone zone;
         }
 
-        public Simulation(BuildManifest manifest, INavigator nav = null, int seed = 1, string playerTeam = null, bool autoplay = false)
+        /// <param name="loadout">The controlled character's loadout (slot → highest owned tier), e.g. from an RPG save; null = the project's test loadout.</param>
+        /// <param name="startingItemId">Item the character wears at the start (with a loadout); null = the project's.</param>
+        public Simulation(BuildManifest manifest, INavigator nav = null, int seed = 1, string playerTeam = null, bool autoplay = false,
+            Dictionary<string, double> loadout = null, string startingItemId = null)
         {
             Manifest = manifest;
             if (Manifest.match == null) Manifest.match = new BuildMatch();
             Nav = nav ?? NavGrid.FromManifest(manifest, 0.5);
             Sight = Manifest.match.visionEnabled ? SightGrid.FromManifest(manifest, 0.5) : null;
             this.autoplay = autoplay;
+            foreach (var it in Manifest.items) itemById[it.id] = it;
+            if (loadout != null)
+            {
+                loadoutTiers = loadout.Select(kv => new BuildItemStat { key = kv.Key, value = kv.Value }).ToList();
+                loadoutStartingItemId = startingItemId ?? "";
+            }
+            else
+            {
+                loadoutTiers = Manifest.match.loadoutTiers ?? new List<BuildItemStat>();
+                loadoutStartingItemId = Manifest.match.loadoutStartingItemId ?? "";
+            }
             rng = new Rng((uint)seed);
             foreach (var z in manifest.zones)
             {
@@ -238,7 +267,15 @@ namespace EdenStudio.Core
             {
                 var u = MakeHero(spawn, !string.IsNullOrEmpty(spawn.team) ? spawn.team : (!string.IsNullOrEmpty(playerTeam) ? playerTeam : "player"), "Player", false);
                 PlayerId = u.id;
-                AddUnit(u, "Player spawned");
+                BuildItem start;
+                bool wears = itemById.TryGetValue(loadoutStartingItemId ?? "", out start) && !string.IsNullOrEmpty(start.slot);
+                if (wears)
+                {
+                    u.equipped.Add(start.id);
+                    RefreshMaxHp(u);
+                    u.hp = u.maxHp;
+                }
+                AddUnit(u, wears ? "Player spawned wearing " + start.name : "Player spawned");
                 // team games: every team with a spawn gets teamSize heroes; all but the developer's are bots
                 int size = Math.Max(1, (int)JsRound(Manifest.match.teamSize));
                 if (size > 1)
@@ -445,6 +482,14 @@ namespace EdenStudio.Core
             return DoBuy(pl, vendorId, itemId);
         }
 
+        /// <summary>Use an item from the bag (for example a potion).</summary>
+        public string Use(string itemId)
+        {
+            var pl = Player;
+            if (pl == null || !pl.alive || Ended != null) return "The player cannot act right now.";
+            return UseItem(pl, itemId);
+        }
+
         public void Step(double dt = 0.05)
         {
             if (Ended != null) return;
@@ -458,6 +503,11 @@ namespace EdenStudio.Core
             {
                 if (!u.alive) continue;
                 u.buffs = u.buffs.Where(b => b.until > Time).ToList();
+                if (u.heals.Count > 0)
+                {
+                    foreach (var h in u.heals) u.hp = Math.Min(u.maxHp, u.hp + h.perSecond * dt);
+                    u.heals = u.heals.Where(h => h.until > Time + 1e-9).ToList();
+                }
                 u.attackCooldown = Math.Max(0, u.attackCooldown - dt);
                 switch (u.kind)
                 {
@@ -571,6 +621,8 @@ namespace EdenStudio.Core
                 u.lanePoints = new List<Vec2>();
                 u.laneIndex = 0;
                 u.heading = null;
+                u.shield = 0;
+                u.heals = new List<HealOverTime>();
                 if (u.kind == "player")
                 {
                     var spawn = Manifest.entities.FirstOrDefault(e => e.typeId == "player-spawn" && e.team == u.team) ?? Manifest.entities.FirstOrDefault(e => e.typeId == "player-spawn");
@@ -642,6 +694,12 @@ namespace EdenStudio.Core
                 if (b.stat != stat) continue;
                 if (b.mode == "percent") pct += b.amount;
                 else flat += b.amount;
+            }
+            if (u.equipped.Count > 0)
+            {
+                if (stat == "damage" || stat == "armor") flat += ItemStat(u, stat);
+                else if (stat == "attackSpeed") pct += ItemStat(u, "attackSpeedPercent") / 100;
+                else if (stat == "moveSpeed") pct += ItemStat(u, "moveSpeedPercent") / 100;
             }
             return Math.Max(0, (v + flat) * (1 + pct));
         }
@@ -787,7 +845,29 @@ namespace EdenStudio.Core
                 return;
             }
             double armor = ignoreArmor ? 0 : StatWithBuffs(t, "armor", t.armor);
-            t.hp -= amount * 100 / (100 + armor);
+            double dealt = amount * 100 / (100 + armor);
+            if (t.shield > 0)
+            {
+                double absorbed = Math.Min(t.shield, dealt);
+                t.shield -= absorbed;
+                dealt -= absorbed;
+            }
+            t.hp -= dealt;
+            if (source != null && source.kind == "player" && source.alive && dealt > 0)
+            {
+                double steal = PassiveAmount(source, "lifesteal");
+                if (steal > 0) source.hp = Math.Min(source.maxHp, source.hp + dealt * steal / 100);
+            }
+            if (t.kind == "player" && t.hp > 0)
+            {
+                var sh = PassiveItem(t, "low-hp-shield");
+                if (sh != null && t.hp < t.maxHp * sh.passiveThreshold / 100 && Time >= t.shieldReadyAt)
+                {
+                    t.shield = sh.passiveAmount;
+                    t.shieldReadyAt = Time + sh.passiveCooldown;
+                    Emit("reward", t.name + "'s " + sh.name + " raised a " + Fmt(sh.passiveAmount) + " HP shield.", t.id);
+                }
+            }
             if (source != null)
             {
                 if (source.kind == "player" && (t.kind == "player" || IsNeutral(t)))
@@ -1222,7 +1302,8 @@ namespace EdenStudio.Core
 
         double VisionRadius(SimUnit v)
         {
-            return v.kind == "capture" ? Props.Num(SpawnerProps(v), "visionRadius", 10) : Manifest.match.unitVisionRadius;
+            if (v.kind == "capture") return Props.Num(SpawnerProps(v), "visionRadius", 10);
+            return Manifest.match.unitVisionRadius + (v.kind == "player" ? PassiveAmount(v, "vision-bonus") : 0);
         }
 
         /// <summary>Whether a team sees a map point (for drawing fog and drops).</summary>
@@ -1440,17 +1521,131 @@ namespace EdenStudio.Core
             double price = JsRound(item.price * Props.Num(v.props, "priceMultiplier", 1) * StatWithBuffs(pl, "shopPrice", 1));
             double have = pl.Currency("gold");
             if (have < price) return "Not enough gold (" + Fmt(have) + " of " + Fmt(price) + ").";
+            int level = Level(pl);
+            if (item.requiredLevel > 0 && level < item.requiredLevel) return item.name + " needs level " + Fmt(item.requiredLevel) + " (you are level " + level + ").";
+            BuildItem old = null;
+            bool gear = !string.IsNullOrEmpty(item.slot) && item.heal <= 0;
+            if (gear)
+            {
+                foreach (var id in pl.equipped)
+                {
+                    BuildItem x;
+                    if (itemById.TryGetValue(id, out x) && x.slot == item.slot) { old = x; break; }
+                }
+                if (old != null && old.id == item.id) return "You already wear " + item.name + ".";
+                if (old != null && item.tier > 0 && old.tier >= item.tier) return "You already wear a better " + item.slot + " (" + old.name + ").";
+                if (Manifest.match.tierRequiresFullSet && item.tier > 1)
+                {
+                    var missing = GearSlots().Where(s => EquippedTier(pl, s) < item.tier - 1).ToList();
+                    if (missing.Count > 0) return "Tier " + Fmt(item.tier) + " needs every gear slot at tier " + Fmt(item.tier - 1) + " or higher first (still lower: " + string.Join(", ", missing) + ").";
+                }
+                if (Manifest.match.shopGearLimit == "loadout" && item.tier > 0)
+                {
+                    double cap = LoadoutTier(item.slot);
+                    if (item.tier > cap) return item.name + " is locked: your character owns " + item.slot + " up to tier " + Fmt(cap) + ".";
+                }
+            }
             pl.currencies["gold"] = have - price;
             pl.gold = pl.currencies["gold"];
-            pl.inventory.Add(item.id);
-            Emit("reward", pl.name + " bought " + item.name + " for " + Fmt(price) + " gold.", pl.id);
+            if (gear)
+            {
+                if (old != null) pl.equipped[pl.equipped.IndexOf(old.id)] = item.id;
+                else pl.equipped.Add(item.id);
+                RefreshMaxHp(pl);
+            }
+            else pl.inventory.Add(item.id);
+            Emit("reward", pl.name + " bought " + item.name + " for " + Fmt(price) + " gold" + (old != null ? " (replaces " + old.name + ")" : "") + ".", pl.id);
             return null;
+        }
+
+        string UseItem(SimUnit pl, string itemId)
+        {
+            int i = pl.inventory.IndexOf(itemId);
+            BuildItem item;
+            if (i < 0 || !itemById.TryGetValue(itemId, out item)) return "You do not have that item.";
+            if (item.heal <= 0) return item.name + " cannot be used.";
+            pl.inventory.RemoveAt(i);
+            if (item.healDuration > 0) pl.heals.Add(new HealOverTime { perSecond = item.heal / item.healDuration, until = Time + item.healDuration });
+            else pl.hp = Math.Min(pl.maxHp, pl.hp + item.heal);
+            Emit("reward", pl.name + " used " + item.name + ": +" + Fmt(item.heal) + " HP" + (item.healDuration > 0 ? " over " + Fmt(item.healDuration) + " s" : "") + ".", pl.id);
+            return null;
+        }
+
+        // ------------------------------------------------------------------ equipment
+
+        /// <summary>Sum of one stat over a unit's equipped items.</summary>
+        public double ItemStat(SimUnit u, string key)
+        {
+            double v = 0;
+            foreach (var id in u.equipped)
+            {
+                BuildItem it;
+                if (!itemById.TryGetValue(id, out it)) continue;
+                var s = it.stats.FirstOrDefault(x => x.key == key);
+                if (s != null) v += s.value;
+            }
+            return v;
+        }
+
+        BuildItem PassiveItem(SimUnit u, string kind)
+        {
+            foreach (var id in u.equipped)
+            {
+                BuildItem it;
+                if (itemById.TryGetValue(id, out it) && it.passive == kind) return it;
+            }
+            return null;
+        }
+
+        double PassiveAmount(SimUnit u, string kind)
+        {
+            if (u.equipped.Count == 0) return 0;
+            var it = PassiveItem(u, kind);
+            return it != null ? it.passiveAmount : 0;
+        }
+
+        /// <summary>Slots that have tiered items (the gear the full-set rule looks at).</summary>
+        public List<string> GearSlots()
+        {
+            var output = new List<string>();
+            foreach (var it in Manifest.items) if (!string.IsNullOrEmpty(it.slot) && it.tier > 0 && it.heal <= 0 && !output.Contains(it.slot)) output.Add(it.slot);
+            return output;
+        }
+
+        /// <summary>Highest tier of a slot the controlled character owns (loadout).</summary>
+        public double LoadoutTier(string slot)
+        {
+            var t = loadoutTiers.FirstOrDefault(x => x.key == slot);
+            return t != null ? t.value : 0;
+        }
+
+        public double EquippedTier(SimUnit u, string slot)
+        {
+            foreach (var id in u.equipped)
+            {
+                BuildItem it;
+                if (itemById.TryGetValue(id, out it) && it.slot == slot) return it.tier;
+            }
+            return 0;
+        }
+
+        void RefreshMaxHp(SimUnit u)
+        {
+            double before = u.maxHp;
+            u.maxHp = Manifest.player.maxHp + ItemStat(u, "maxHp");
+            if (u.maxHp > before) u.hp += u.maxHp - before;
+            u.hp = Math.Min(u.hp, u.maxHp);
         }
 
         // ------------------------------------------------------------------ rewards
 
         void GiveCurrency(SimUnit u, string currencyId, double amount, string why)
         {
+            if (currencyId == "gold" && u.kind == "player")
+            {
+                double bonus = PassiveAmount(u, "gold-bonus");
+                if (bonus > 0) amount = JsRound(amount * (1 + bonus / 100));
+            }
             u.currencies[currencyId] = u.Currency(currencyId) + amount;
             if (currencyId == "gold") u.gold = u.currencies[currencyId];
             var c = Manifest.currencies.FirstOrDefault(x => x.id == currencyId);

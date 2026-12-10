@@ -8,7 +8,7 @@
  "mapId": "map_l0ve1gze02",
  "mapName": "Monster test",
  "generatedAt": "2026-01-01T00:00:00.000Z",
- "contentHash": "cac0ad94",
+ "contentHash": "c4469123",
  "mapWidth": 50,
  "mapHeight": 50,
  "coordinateNote": "Meters, Y up. Map (x, y) -> engine (x, 0, mapHeight - y). Yaw: degrees clockwise from +Z.",
@@ -906,7 +906,11 @@
   "xpPerLevel": 0,
   "maxLevel": 20,
   "respawnAtLevel1": 5,
-  "respawnAtMaxLevel": 0
+  "respawnAtMaxLevel": 0,
+  "tierRequiresFullSet": false,
+  "shopGearLimit": "all-owned",
+  "loadoutTiers": [],
+  "loadoutStartingItemId": ""
  },
  "visual": {
   "name": "Default look",
@@ -957,7 +961,17 @@
    "id": "item_potion",
    "name": "Potion",
    "rarity": "common",
-   "price": 10
+   "price": 10,
+   "slot": "",
+   "tier": 0,
+   "requiredLevel": 0,
+   "stats": [],
+   "heal": 0,
+   "healDuration": 0,
+   "passive": "",
+   "passiveAmount": 0,
+   "passiveThreshold": 30,
+   "passiveCooldown": 60
   }
  ],
  "lootTables": [

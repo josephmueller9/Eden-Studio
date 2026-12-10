@@ -125,7 +125,13 @@
    "xpPerLevel": 0,
    "maxLevel": 20,
    "respawnAtLevel1": 5,
-   "respawnAtMaxLevel": 0
+   "respawnAtMaxLevel": 0,
+   "tierRequiresFullSet": false,
+   "shopGearLimit": "all-owned",
+   "loadout": {
+    "tiers": {},
+    "startingItemId": ""
+   }
   },
   "modes": [
    {

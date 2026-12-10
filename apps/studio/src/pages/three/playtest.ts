@@ -14,17 +14,25 @@ export interface PlaytestHud {
   gold: number;
   xp: number;
   inventory: string[];
+  /** Bag items that can be used (potions), with how many. */
+  usable: { id: string; name: string; count: number }[];
+  equipped: string[];
+  level: number;
+  shield: number;
+  team: string;
   zones: string[];
   target: { name: string; hp: number; maxHp: number } | null;
   messages: string[];
   ended: { winner: string } | null;
   notice: string | null;
-  vendor: { id: string; name: string; items: { id: string; name: string; price: number }[] } | null;
+  vendor: { id: string; name: string; items: { id: string; name: string; price: number; note: string }[] } | null;
   fps: number;
 }
 
-const UNIT_TYPE: Record<string, string> = { player: 'npc', monster: 'monster', boss: 'boss', minion: 'npc', turret: 'turret', structure: 'structure' };
-const UNIT_COLOR: Record<string, string> = { player: '#f8f9fa', monster: '#c92a2a', boss: '#862e9c', minion: '#adb5bd', turret: '#495057', structure: '#868e96' };
+const UNIT_TYPE: Record<string, string> = { player: 'npc', monster: 'monster', boss: 'boss', minion: 'npc', turret: 'turret', structure: 'structure', capture: 'objective' };
+const UNIT_COLOR: Record<string, string> = { player: '#f8f9fa', monster: '#c92a2a', boss: '#862e9c', minion: '#adb5bd', turret: '#495057', structure: '#868e96', capture: '#fcc419' };
+/** Text over dropped gold: your team's (blue), the enemy's (red), anyone's (white). */
+export const DROP_TEXT = { ally: '#4dabf7', enemy: '#ff6b6b', anyone: '#ffffff' };
 const INTERACTABLE = new Set(['vendor', 'npc', 'treasure-chest', 'interaction-point', 'portal', 'objective']);
 
 interface UnitView {
@@ -32,6 +40,36 @@ interface UnitView {
   bar: THREE.Group;
   fill: THREE.Mesh;
   last: THREE.Vector3;
+  /** Capture points: ring showing the owning team. */
+  ring?: THREE.Mesh;
+}
+
+interface DropView {
+  obj: THREE.Group;
+  label: THREE.Sprite;
+  color: string;
+}
+
+function textSprite(text: string, color: string): THREE.Sprite {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 48;
+  const g = c.getContext('2d');
+  if (g) {
+    g.font = 'bold 30px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 6;
+    g.strokeStyle = 'rgba(0,0,0,0.85)';
+    g.strokeText(text, 64, 24);
+    g.fillStyle = color;
+    g.fillText(text, 64, 24);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  s.scale.set(2.4, 0.9, 1);
+  s.renderOrder = 20;
+  return s;
 }
 
 export class PlaytestRuntime {
@@ -44,6 +82,8 @@ export class PlaytestRuntime {
   private mats: Materials;
   private world: THREE.Group;
   private units = new Map<string, UnitView>();
+  private drops = new Map<string, DropView>();
+  private fog: { mesh: THREE.Mesh; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; cols: number; rows: number; at: number } | null = null;
   private raf = 0;
   private lastT = 0;
   private acc = 0;
@@ -90,7 +130,7 @@ export class PlaytestRuntime {
     this.scene.add(this.world);
     // static entities (units such as monsters and turrets are drawn from the simulation)
     for (const e of manifest.entities) {
-      if (['monster', 'boss', 'turret', 'structure'].includes(e.typeId)) continue;
+      if (['monster', 'boss', 'turret', 'structure', 'capture-point'].includes(e.typeId)) continue;
       const team = manifest.teams.find((t) => t.id === e.team)?.color;
       const visual = propValue(e.props, 'visual');
       const obj = placeholderModel(e.typeId, e.radius, '#8f8f8f', this.mats, team, { visual: typeof visual === 'string' ? visual : undefined });
@@ -105,6 +145,25 @@ export class PlaytestRuntime {
     this.clickMarker = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.45, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0 }));
     this.clickMarker.position.y = 0.06;
     this.scene.add(this.clickMarker);
+    if (this.sim.sight) {
+      // fog of war: a dark layer over everything the player's team does not see
+      const cols = Math.min(96, Math.ceil(manifest.mapWidth / 1.5));
+      const rows = Math.min(96, Math.ceil(manifest.mapHeight / 1.5));
+      const canvas = document.createElement('canvas');
+      canvas.width = cols;
+      canvas.height = rows;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.magFilter = THREE.LinearFilter;
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(manifest.mapWidth, manifest.mapHeight).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+      );
+      mesh.position.set(manifest.mapWidth / 2, 2.6, -manifest.mapHeight / 2);
+      mesh.renderOrder = 5;
+      mesh.raycast = () => undefined;
+      this.scene.add(mesh);
+      this.fog = { mesh, canvas, tex, cols, rows, at: -1 };
+    }
     const pl = this.sim.player;
     if (pl) this.camTarget.copy(mapToThree(pl.pos, manifest.mapHeight));
     else this.camTarget.set(manifest.mapWidth / 2, 0, -manifest.mapHeight / 2);
@@ -285,6 +344,11 @@ export class PlaytestRuntime {
     this.say(err ?? 'Bought!');
   }
 
+  use(itemId: string) {
+    const err = this.sim.issue({ type: 'use', itemId });
+    if (err) this.say(err);
+  }
+
   // ------------------------------------------------------------------ loop
 
   private loop = () => {
@@ -306,6 +370,8 @@ export class PlaytestRuntime {
       if (this.sim.log.length > before) this.opts.onEvents(this.sim.log.slice(before));
     }
     this.syncUnits(dt);
+    this.syncDrops();
+    this.updateFog();
     this.updateCamera(dt);
     const m = this.clickMarker.material as THREE.MeshBasicMaterial;
     m.opacity = Math.max(0, m.opacity - dt * 2);
@@ -365,7 +431,10 @@ export class PlaytestRuntime {
           name: e.name,
           items: inv.map((id) => {
             const it = this.manifest.items.find((i) => i.id === id);
-            return { id, name: it?.name ?? id, price: Math.round((it?.price ?? 0) * mult) };
+            const note = [it?.requiredLevel ? `level ${it.requiredLevel}` : '', it?.heal ? `+${it.heal} HP over ${it.healDuration} s` : '', it?.passive ? it.passive.replace(/-/g, ' ') : '']
+              .filter(Boolean)
+              .join(' · ');
+            return { id, name: it?.name ?? id, price: Math.round((it?.price ?? 0) * mult), note };
           }),
         };
       }
@@ -382,10 +451,17 @@ export class PlaytestRuntime {
     const typeId = UNIT_TYPE[u.kind] ?? 'custom';
     const obj = placeholderModel(typeId, u.radius, u.kind === 'minion' ? (team ?? '#adb5bd') : (UNIT_COLOR[u.kind] ?? '#999'), this.mats, team);
     if (u.kind === 'minion') obj.scale.setScalar(0.7);
+    let ring: THREE.Mesh | undefined;
     if (u.kind === 'player') {
       const s = this.manifest.player.height / 1.8;
       obj.scale.set(s, s, s);
-      const ring = new THREE.Mesh(new THREE.RingGeometry(u.radius + 0.1, u.radius + 0.25, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#40c057' }));
+      // green ring = you; team-coloured ring = other heroes (bots)
+      ring = new THREE.Mesh(new THREE.RingGeometry(u.radius + 0.1, u.radius + 0.25, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: u.id === this.sim.playerId ? '#40c057' : (team ?? '#ced4da') }));
+      ring.position.y = 0.05;
+      obj.add(ring);
+    }
+    if (u.kind === 'capture') {
+      ring = new THREE.Mesh(new THREE.RingGeometry(u.radius + 0.2, u.radius + 0.5, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#f8f9fa' }));
       ring.position.y = 0.05;
       obj.add(ring);
     }
@@ -393,7 +469,7 @@ export class PlaytestRuntime {
     obj.traverse((c) => (c.userData.unitId = u.id));
     const bar = new THREE.Group();
     const bg = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.16), new THREE.MeshBasicMaterial({ color: '#300', depthTest: false }));
-    const fill = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.16), new THREE.MeshBasicMaterial({ color: u.kind === 'player' ? '#51cf66' : team ?? '#fa5252', depthTest: false }));
+    const fill = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.16), new THREE.MeshBasicMaterial({ color: u.id === this.sim.playerId ? '#51cf66' : team ?? '#fa5252', depthTest: false }));
     fill.position.z = 0.001;
     bg.renderOrder = 10;
     fill.renderOrder = 11;
@@ -402,7 +478,7 @@ export class PlaytestRuntime {
     bar.position.y = u.kind === 'player' ? this.manifest.player.height + 0.5 : h * obj.scale.y + 0.6;
     obj.add(bar);
     this.scene.add(obj);
-    v = { obj, bar, fill, last: mapToThree(u.pos, this.manifest.mapHeight) };
+    v = { obj, bar, fill, last: mapToThree(u.pos, this.manifest.mapHeight), ring };
     obj.position.copy(v.last);
     this.units.set(u.id, v);
     return v;
@@ -410,10 +486,15 @@ export class PlaytestRuntime {
 
   private syncUnits(dt: number) {
     const H = this.manifest.mapHeight;
+    const me = this.sim.player;
     for (const u of this.sim.units) {
       const v = this.unitView(u);
-      v.obj.visible = u.alive;
-      if (!u.alive) continue;
+      v.obj.visible = u.alive && (!me || this.sim.canSee(me.team, u));
+      if (!v.obj.visible) continue;
+      if (u.kind === 'capture' && v.ring) {
+        const owner = this.manifest.teams.find((t) => t.id === u.team)?.color ?? '#f8f9fa';
+        (v.ring.material as THREE.MeshBasicMaterial).color.set(owner);
+      }
       const target = mapToThree(u.pos, H);
       const moved = target.distanceTo(v.obj.position);
       v.obj.position.lerp(target, Math.min(1, dt * 18));
@@ -431,6 +512,69 @@ export class PlaytestRuntime {
       v.bar.visible = u.kind === 'player' || frac < 1 || u.id === this.selectedUnit;
       v.bar.quaternion.copy(v.obj.quaternion).invert().multiply(this.camera.quaternion);
     }
+  }
+
+  /** Gold on the ground: a coin pile with its amount in blue (your team's), red (enemy's) or white (anyone's). */
+  private syncDrops() {
+    const me = this.sim.player;
+    const live = new Set<string>();
+    for (const d of this.sim.drops) {
+      live.add(d.id);
+      const locked = !!d.ownerTeam && this.sim.time < d.lockedUntil;
+      const color = !locked ? DROP_TEXT.anyone : me && d.ownerTeam === me.team ? DROP_TEXT.ally : DROP_TEXT.enemy;
+      let v = this.drops.get(d.id);
+      if (v && v.color !== color) {
+        v.obj.remove(v.label);
+        v.label.material.map?.dispose();
+        v.label.material.dispose();
+        v.label = textSprite(`${d.amount}g`, color);
+        v.label.position.y = 1.2;
+        v.obj.add(v.label);
+        v.color = color;
+      }
+      if (!v) {
+        const obj = new THREE.Group();
+        const coins = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 0.25, 12), new THREE.MeshStandardMaterial({ color: '#fcc419', metalness: 0.6, roughness: 0.35 }));
+        coins.position.y = 0.13;
+        const label = textSprite(`${d.amount}g`, color);
+        label.position.y = 1.2;
+        obj.add(coins, label);
+        obj.position.copy(mapToThree(d.pos, this.manifest.mapHeight));
+        obj.userData.dropId = d.id;
+        this.scene.add(obj);
+        v = { obj, label, color };
+        this.drops.set(d.id, v);
+      }
+      v.obj.visible = !me || this.sim.seesPoint(me.team, d.pos);
+    }
+    for (const [id, v] of this.drops) {
+      if (live.has(id)) continue;
+      this.scene.remove(v.obj);
+      disposeObject(v.obj);
+      this.drops.delete(id);
+    }
+  }
+
+  private updateFog() {
+    const f = this.fog;
+    const me = this.sim.player;
+    if (!f || !me) return;
+    if (Math.abs(this.sim.time - f.at) < 0.25) return;
+    f.at = this.sim.time;
+    const g = f.canvas.getContext('2d');
+    if (!g) return;
+    const img = g.createImageData(f.cols, f.rows);
+    const cw = this.manifest.mapWidth / f.cols;
+    const ch = this.manifest.mapHeight / f.rows;
+    for (let r = 0; r < f.rows; r++) {
+      for (let c = 0; c < f.cols; c++) {
+        const seen = this.sim.seesPoint(me.team, { x: (c + 0.5) * cw, y: (r + 0.5) * ch });
+        const i = (r * f.cols + c) * 4;
+        img.data[i + 3] = seen ? 0 : 150;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    f.tex.needsUpdate = true;
   }
 
   private updateCamera(dt: number) {
@@ -487,6 +631,11 @@ export class PlaytestRuntime {
       gold: pl?.gold ?? 0,
       xp: pl?.xp ?? 0,
       inventory: pl?.inventory.map((id) => this.manifest.items.find((i) => i.id === id)?.name ?? id) ?? [],
+      usable: this.usable(),
+      equipped: pl?.equipped.map((id) => this.manifest.items.find((i) => i.id === id)?.name ?? id) ?? [],
+      level: pl ? this.sim.level(pl) : 1,
+      shield: pl?.shield ?? 0,
+      team: this.manifest.teams.find((t) => t.id === pl?.team)?.name ?? pl?.team ?? '',
       zones: pl?.zones.map((id) => this.manifest.zones.find((z) => z.id === id)?.name ?? id) ?? [],
       target: target ? { name: target.name, hp: Math.max(0, target.hp), maxHp: target.maxHp } : null,
       messages: this.sim.messages.filter((m) => this.sim.time - m.t < 6).map((m) => m.text),
@@ -495,6 +644,19 @@ export class PlaytestRuntime {
       vendor: this.vendor,
       fps: this.fps,
     };
+  }
+
+  private usable(): PlaytestHud['usable'] {
+    const pl = this.sim.player;
+    const out: PlaytestHud['usable'] = [];
+    for (const id of pl?.inventory ?? []) {
+      const it = this.manifest.items.find((i) => i.id === id);
+      if (!it || it.heal <= 0) continue;
+      const have = out.find((o) => o.id === id);
+      if (have) have.count++;
+      else out.push({ id, name: it.name, count: 1 });
+    }
+    return out;
   }
 
   dispose() {

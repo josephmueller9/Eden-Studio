@@ -201,6 +201,27 @@ namespace EdenStudio.Core
         public string name = "";
         public string rarity = "";
         public double price;
+        /// <summary>Equipment slot ("" = not equipment). One item per slot; buying another replaces it.</summary>
+        public string slot = "";
+        /// <summary>Tier within its slot (0 = no tier).</summary>
+        public double tier;
+        public double requiredLevel;
+        public List<BuildItemStat> stats = new List<BuildItemStat>();
+        /// <summary>Consumable: HP healed over healDuration seconds when used (0 = not consumable).</summary>
+        public double heal;
+        public double healDuration;
+        /// <summary>"" or lifesteal | gold-bonus | low-hp-shield | vision-bonus.</summary>
+        public string passive = "";
+        public double passiveAmount;
+        public double passiveThreshold = 30;
+        public double passiveCooldown = 60;
+    }
+
+    [Serializable]
+    public class BuildItemStat
+    {
+        public string key = "";
+        public double value;
     }
 
     [Serializable]
@@ -254,6 +275,13 @@ namespace EdenStudio.Core
         public double maxLevel = 20;
         public double respawnAtLevel1 = 5;
         public double respawnAtMaxLevel;
+        /// <summary>Shop rule: tier X needs every gear slot at tier X-1 or higher.</summary>
+        public bool tierRequiresFullSet;
+        /// <summary>"all-owned" (every tier, testing) or "loadout" (only up to the tiers the character owns).</summary>
+        public string shopGearLimit = "all-owned";
+        /// <summary>Highest owned tier per gear slot (key = slot, value = tier).</summary>
+        public List<BuildItemStat> loadoutTiers = new List<BuildItemStat>();
+        public string loadoutStartingItemId = "";
     }
 
     [Serializable]

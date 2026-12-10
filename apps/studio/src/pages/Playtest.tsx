@@ -156,15 +156,26 @@ function PlaySession({ manifest, seed }: { manifest: BuildManifest; seed: number
                   <div style={{ width: `${Math.max(0, (hud.hp / hud.maxHp) * 100)}%` }} />
                 </div>
                 <div style={{ marginTop: 4 }}>
-                  Gold {hud.gold} · XP {hud.xp} · {hud.time.toFixed(0)} s · {hud.fps} fps
+                  Gold {hud.gold} · Level {hud.level} · XP {hud.xp} · {hud.time.toFixed(0)} s · {hud.fps} fps
                 </div>
+                {hud.shield > 0 && <div style={{ color: '#a5d8ff' }}>Shield {Math.round(hud.shield)}</div>}
+                {hud.equipped.length > 0 && <div data-testid="playtest-equipped">Wearing: {hud.equipped.join(', ')}</div>}
                 {hud.zones.length > 0 && <div>Zone: {hud.zones.join(', ')}</div>}
                 {hud.target && (
                   <div data-testid="playtest-target">
                     Target: {hud.target.name} ({Math.round(hud.target.hp)}/{hud.target.maxHp})
                   </div>
                 )}
-                {hud.inventory.length > 0 && <div>Items: {hud.inventory.join(', ')}</div>}
+                {hud.inventory.length > 0 && <div>Bag: {hud.inventory.join(', ')}</div>}
+                {hud.usable.length > 0 && (
+                  <div className="row" style={{ gap: 4, flexWrap: 'wrap', pointerEvents: 'auto' }}>
+                    {hud.usable.map((u) => (
+                      <button key={u.id} className="btn small" onClick={() => rt.current?.use(u.id)} data-testid={`use-${u.name}`}>
+                        Use {u.name} ×{u.count}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="msgs">
                 {hud.messages.map((m, i) => (
@@ -174,12 +185,15 @@ function PlaySession({ manifest, seed }: { manifest: BuildManifest; seed: number
                 {hud.ended && <div style={{ fontSize: '1.6rem' }}>Match over: {hud.ended.winner} wins</div>}
               </div>
               {hud.vendor && (
-                <div className="floating" style={{ position: 'absolute', right: 10, bottom: 10, maxWidth: 260 }} data-testid="vendor-panel">
+                <div className="floating" style={{ position: 'absolute', right: 10, bottom: 10, maxWidth: 280, maxHeight: '60%', overflowY: 'auto' }} data-testid="vendor-panel">
                   <strong>{hud.vendor.name}</strong>
                   {hud.vendor.items.length === 0 && <div className="small muted">Sells nothing yet. Add items to its inventory.</div>}
                   {hud.vendor.items.map((it) => (
                     <div key={it.id} className="row small" style={{ marginTop: 4 }}>
-                      <span className="grow">{it.name}</span>
+                      <span className="grow">
+                        {it.name}
+                        {it.note && <span className="muted"> · {it.note}</span>}
+                      </span>
                       <button className="btn small" onClick={() => rt.current?.buy(it.id)}>
                         Buy {it.price}
                       </button>
