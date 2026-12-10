@@ -522,3 +522,9 @@ The developer asked for "painterly, 3d anime cel shades" and for free Unity Asse
 The developer's first game on Eden Studio (a Unity MOBA, kept in their own private repository) needed a few generic hooks:
 - **Simulation (TS + C#):** `SimUnit.baseMaxHp` and `setBaseMaxHp` / `SetBaseMaxHp` (hero types with their own HP; items still add on top), and `buyFor` / `BuyFor` (purchases for any hero, with the same checks as the player's, so bots can shop). Covered by the `gear-loadout` parity scenario (`baseMaxHp`, `buyFor` ops).
 - **Unity runtime:** `EdenGame.Stepped` (after every simulation step) and `Started` events, `EdenGame.ViewOf(unitId)`, `EdenGame.developerKeys` (turns off S/P/Shift+R/+/-), `EdenCameraRig.keyRotate` (turns off Q/E rotation) so games can use those keys.
+
+## 2026-12-10 — Status check: Unity by hand and the real-phone test are still blocked
+
+- **Still blocked:** `TESTING.md` steps D (play in Unity by hand) and E (edit the scene, then regenerate), and a test on the developer's own phone. The developer's computer is in their Remote Control list, but it does not offer its folders (Unity, Eden Studio) to cloud sessions. Checked again today: "not available". The developer is away from that computer.
+- **To finish verification:** on the developer's PC, update the Claude desktop app and allow cloud sessions to use the `Unity` and `Eden Studio` folders (Settings → Claude Code → Remote Control). Then run `npm run unity:verify` and play steps D and E from `TESTING.md`. On a phone, open the Studio over the local network (`README.md`, "Phone or tablet") and run the mobile steps in `TESTING.md`.
+- **No Eden Studio code changed in this entry.** The developer's web MOBA lives in their own private game repository. It uses the simulation unchanged from `packages/core/src/sim`. Its single-file build was tested under an emulated iPhone viewport (touch, joystick, ability cast, shop; no page errors), which is not a real-device test.
