@@ -379,14 +379,15 @@ None so far. Two places where technical reality shaped the choice closest to the
 
 ## Latest results (2026-12-10)
 
-All on Windows 11, Node 22.24.0, .NET SDK 11.0.100, Unity 2022.3.62f3:
+All on Windows 11, Node 22.24.0, .NET SDK 11.0.100, Unity 2022.3.62f3, at commit edaa176 (which
+includes b3b7050, the automated live connection and standalone player checks):
 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` | clean |
-| `npm test` | 15 files, 94 tests passed |
-| `npm run test:e2e` | 10 passed (9 desktop at 1440×900, 1 phone as Pixel 7) |
-| `npm run unity:check` | 6458 parity and smoke-test checks, 0 failures; Runtime, Editor and EditMode tests compile with 0 warnings, 0 errors; component/file names and `.meta` files OK |
-| `npm run unity:verify -- --build` | **PASSED** in Unity 2022.3.62f3 and in Unity 6000.6.12f1: EditMode tests 6 of 6, generation/NavMesh/play-mode/player-build checks 27 of 27 |
-| Standalone player (Unity 6 build) | starts on its own and runs the game for 20 s with no errors in its log |
-| Unity by hand (`TESTING.md` D, E, F) | not yet done |
+| `npm test` | 16 files, 107 tests passed; 1 file skipped (`heroes-acceptance.test.ts`: the developer's Heroes of Eden map is not on this computer) |
+| `npm run test:e2e` | 13 passed |
+| `npm run unity:check` | 6458 parity and smoke-test checks, 0 failures; compiles with 0 warnings, 0 errors; no `??`/`?.` on Unity objects |
+| `npm run unity:verify -- --build` | **PASSED** in Unity 2022.3.62f3: EditMode tests 6 of 6; inside Unity 32 of 32 checks (generation, NavMesh, player build, live connection, play mode); live connection seen from the sync server 2 of 2; standalone player run on its own 6 of 6 |
+| Same, Unity 6000.6.12f1 | passed at commit 3d96968 (27 of 27, before the live-connection and player-run checks existed); not rerun at edaa176 |
+| Unity by hand (`TESTING.md` D, E) | not yet done |
