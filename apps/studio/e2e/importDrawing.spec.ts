@@ -1,0 +1,79 @@
+import { expect, test } from '@playwright/test';
+import { join } from 'node:path';
+import { answerQuestions, createProject, MAPS, projectUrl, storedProject, waitSaved } from './helpers';
+
+/**
+ * Smart Map Import of a map drawn on a page (examples/maps/moba-page.png): Eden Studio asks whether only
+ * the framed part is the map (a legend sits under it), the developer marks the dark lines as boundary lines
+ * (not walls) and the emblem's ring as part of the drawing, and answers the questions about the emblem's
+ * label and the rings around the turret dots. The result has no gaps along the lines, one objective and
+ * four turrets, and the stored image lines up with the cropped map.
+ */
+test('import a map drawn on a page: crop, boundary lines, emblem and outlined markers', async ({ page }) => {
+  const id = await createProject(page, 'Page import');
+  await answerQuestions(page, { genre: 'moba' });
+  await page.goto(projectUrl(id, 'map'));
+  await page.getByTestId('create-map-import').click();
+  await page.getByTestId('import-file-input').setInputFiles(join(MAPS, 'moba-page.png'));
+  const width = page.getByTestId('import-map-width').locator('input').or(page.getByTestId('import-map-width')).first();
+  await width.fill('120');
+  await width.press('Enter');
+  await page.getByTestId('import-analyze').click();
+  await expect(page.getByTestId('import-color-row').first()).toBeVisible({ timeout: 30_000 });
+
+  // the legend under the map: asked, not assumed
+  await expect(page.getByTestId('import-crop-question')).toBeVisible();
+  await page.getByTestId('import-crop-yes').click();
+  await expect(page.getByTestId('import-crop-active')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('import-crop-question')).toHaveCount(0);
+
+  const meaning: Record<string, string> = {
+    '#7fc97f': 'Walkable ground',
+    '#fce5c5': 'Road',
+    '#1e3d53': 'Boundary line between areas (not a wall)',
+    '#101415': 'Wall',
+    '#f46b69': 'Objective',
+    '#951918': 'Part of the drawing around it (shading, details, text)',
+    '#08def9': 'Turret',
+    '#ffffff': 'Ignore (background, legend)',
+  };
+  const rows = page.getByTestId('import-color-row');
+  await expect(rows).toHaveCount(Object.keys(meaning).length);
+  for (const [color, label] of Object.entries(meaning)) {
+    await page.locator(`[data-testid=import-color-row][data-color="${color}"]`).getByTestId('import-color-category').selectOption({ label });
+  }
+  await page.getByTestId('import-to-check').click();
+  const check = page.getByTestId('import-check');
+  await expect(check).toBeVisible();
+  await expect(check.getByTestId('answer-inside-marker')).toHaveCount(5); // the emblem's label
+  await expect(check.getByTestId('answer-marker-outline')).toHaveCount(4); // rings around the turret dots
+  await expect(page.getByTestId('import-to-preview')).toBeDisabled();
+  await page.getByTestId('merge-all-inside').click();
+  await page.getByTestId('merge-all-rings').click();
+  if (await page.getByTestId('merge-all-small').count()) await page.getByTestId('merge-all-small').click();
+  for (const ack of ['ack-unmatched-pixels', 'ack-blend-colors']) {
+    const b = page.getByTestId(ack);
+    if (await b.count()) await b.click();
+  }
+  await expect(check.locator('.listrow')).toHaveCount(0);
+  await page.getByTestId('import-to-preview').click();
+  await expect(page.getByTestId('import-preview-step')).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: 'test-results/page-import-preview.png' });
+  await page.getByTestId('import-apply').click();
+  await expect(page.getByTestId('import-wizard')).toHaveCount(0);
+  await waitSaved(page);
+
+  const map = (await storedProject(page, id)).maps[0];
+  expect(map.entities.filter((e: any) => e.typeId === 'turret')).toHaveLength(4);
+  expect(map.entities.filter((e: any) => e.typeId === 'objective')).toHaveLength(1);
+  expect(map.shapes.filter((s: any) => s.categoryId === 'cat_wall')).toHaveLength(2);
+  const record = map.imports[0];
+  expect(record.settings.crop.y + record.settings.crop.height).toBeLessThan(520); // the legend is left out
+  expect(record.colorAssignments).toEqual(expect.objectContaining({}));
+  expect(Object.values(record.colorAssignments)).toContain('outline');
+  // the whole image is kept, placed so that the framed part covers the map
+  expect(map.reference.assetId).toBe(record.assetId);
+  expect(map.reference.x).toBeLessThan(0);
+  expect(map.reference.width).toBeGreaterThan(map.width);
+  await page.screenshot({ path: 'test-results/page-import.png' });
+});

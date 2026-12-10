@@ -15,6 +15,10 @@ import {
   effectiveRegionCategory,
   hexToRgb,
   IGNORE,
+  splitOutlines,
+  MERGE,
+  OUTLINE,
+  importReferencePlacement,
   listAmbiguities,
   regionAt,
   suggestCategory,
@@ -58,6 +62,8 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
   const [previewMode, setPreviewMode] = useState<'original' | 'colors' | 'result'>('result');
   const [conversion, setConversion] = useState<ConversionResult | null>(null);
   const [replace, setReplace] = useState(false);
+  // the "use only the framed map?" question is asked once per image
+  const [cropAnswered, setCropAnswered] = useState(false);
   // categories created during this import (added to the project when the import is applied)
   const [newCats, setNewCats] = useState<SemanticCategory[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -72,8 +78,12 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
       const bytes = await file.arrayBuffer();
       const { raster, bitmap } = await decodeImage(bytes, file.type);
       setSource({ name: file.name, mime: file.type || 'image/png', bytes, raster, bitmap });
+      setCropAnswered(false);
       const aspect = raster.height / raster.width;
-      setSettings((s) => ({ ...s, mapHeight: Math.round(s.mapWidth * aspect * 100) / 100 }));
+      setSettings((s) => {
+        const { crop: _old, ...rest } = s;
+        return { ...rest, mapHeight: Math.round(s.mapWidth * aspect * 100) / 100 };
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -111,6 +121,7 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
     }, 30);
   };
 
+  const placement = useMemo(() => (analysis ? importReferencePlacement(analysis) : null), [analysis]);
   const ambiguities = useMemo(() => (analysis ? listAmbiguities(analysis, assign, categories, ack) : []), [analysis, assign, categories, ack]);
 
   const doConvert = () => {
@@ -154,10 +165,22 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
       m.zones.push(...result.zones);
       m.entities.push(...result.entities);
       m.imports.push(result.record);
-      m.reference = { assetId, visible: true, opacity: 0.35, x: 0, y: 0, width: m.width, height: m.height };
+      m.reference = { assetId, visible: true, opacity: 0.35, ...importReferencePlacement(analysis) };
     });
     setBusy(null);
     onDone();
+  };
+
+  /** Analyse only part of the image (or the whole image again, with null); the map keeps the part's proportions. */
+  const applyCrop = (crop: ImportSettings['crop'] | null) => {
+    if (!source) return;
+    setCropAnswered(true);
+    const w = crop ? crop.width : source.raster.width;
+    const h = crop ? crop.height : source.raster.height;
+    const { crop: _old, ...rest } = settings;
+    const next: ImportSettings = { ...rest, ...(crop ? { crop } : {}), mapHeight: Math.round(((settings.mapWidth * h) / w) * 100) / 100 };
+    setSettings(next);
+    runAnalysis(next, false);
   };
 
   const assignColor = (clusterId: string, categoryId: string) => setAssign((a) => ({ ...a, colors: { ...a.colors, [clusterId]: categoryId } }));
@@ -281,7 +304,15 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
               ))}
             </div>
             {step === 'preview' && conversion ? (
-              <ResultPreview project={project} map={map} conversion={conversion} source={source} settings={analysis.settings} categories={categories} />
+              <ResultPreview
+                project={project}
+                map={map}
+                conversion={conversion}
+                source={source}
+                settings={analysis.settings}
+                placement={placement!}
+                categories={categories}
+              />
             ) : (
               <AnalysisPreview
                 source={source}
@@ -312,6 +343,31 @@ export function ImportWizard({ project, map, onClose, onDone }: { project: EdenP
                     What does each color mean? ({analysis.clusters.filter((c) => assign.colors[c.id]).length}/{analysis.clusters.length})
                   </h3>
                 </div>
+                {analysis.suggestedCrop && !cropAnswered && (
+                  <div className="notice info small col" data-testid="import-crop-question">
+                    <strong>Is the map only the framed part of this image?</strong>
+                    <span>Things around it (a title, a legend, margins) would otherwise be imported as part of the map. The image itself is kept whole.</span>
+                    <CropThumb source={source} crop={analysis.suggestedCrop} />
+                    <div className="row">
+                      <button className="btn small primary" onClick={() => applyCrop(analysis.suggestedCrop!)} data-testid="import-crop-yes">
+                        Yes, use only the framed map
+                      </button>
+                      <button className="btn small" onClick={() => setCropAnswered(true)} data-testid="import-crop-no">
+                        No, use the whole image
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {analysis.settings.crop && (
+                  <div className="small muted row" data-testid="import-crop-active">
+                    <span className="grow">
+                      Using the framed part of the image ({analysis.crop.width} × {analysis.crop.height} of {analysis.sourceWidth} × {analysis.sourceHeight} px).
+                    </span>
+                    <button className="btn small" onClick={() => applyCrop(null)}>
+                      Use the whole image
+                    </button>
+                  </div>
+                )}
                 <Help help="Pick a meaning for every color. The matching regions are highlighted while you work on a color. Suggestions are only applied when you click them." />
                 <div className="row">
                   <button
@@ -485,6 +541,27 @@ function SourceThumb({ source }: { source: Source }) {
   return <canvas ref={ref} />;
 }
 
+function CropThumb({ source, crop }: { source: Source; crop: NonNullable<ImportSettings['crop']> }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current!;
+    const w = Math.min(320, source.raster.width);
+    const k = w / source.raster.width;
+    c.width = w;
+    c.height = Math.round(source.raster.height * k);
+    const ctx = c.getContext('2d')!;
+    ctx.globalAlpha = 0.35;
+    ctx.drawImage(source.bitmap, 0, 0, c.width, c.height);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(source.bitmap, crop.x, crop.y, crop.width, crop.height, crop.x * k, crop.y * k, crop.width * k, crop.height * k);
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = '#d33';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(crop.x * k, crop.y * k, crop.width * k, crop.height * k);
+  }, [source, crop]);
+  return <canvas ref={ref} style={{ maxWidth: '100%', alignSelf: 'flex-start' }} />;
+}
+
 function AnalysisPreview({
   source,
   analysis,
@@ -518,17 +595,21 @@ function AnalysisPreview({
       const cat = effectiveRegionCategory(analysis, assign, r);
       if (!cat) return [255, 0, 255];
       if (cat === IGNORE) return [235, 235, 235];
+      if (cat === OUTLINE) return [40, 60, 90];
       return catColor.get(cat) ?? [255, 0, 255];
     });
     const activeIdx = activeCluster ? analysis.clusters.findIndex((cl) => cl.id === activeCluster) : -1;
     const activeRegionIdx = activeRegion ? analysis.regions.findIndex((r) => r.id === activeRegion) : -1;
+    // in the meaning view, boundary lines are shown split between the areas on each side, as they will be imported
+    const regionMap = mode === 'result' ? splitOutlines(analysis, assign) : analysis.regionMap;
     if (mode === 'original') {
-      ctx.drawImage(source.bitmap, 0, 0, w, h);
+      const { crop } = analysis;
+      ctx.drawImage(source.bitmap, crop.x, crop.y, crop.width, crop.height, 0, 0, w, h);
       const base = ctx.getImageData(0, 0, w, h);
       img.data.set(base.data);
     }
     for (let i = 0; i < w * h; i++) {
-      const ri = analysis.regionMap[i];
+      const ri = regionMap[i];
       let rgb: [number, number, number];
       if (mode === 'original') rgb = [img.data[i * 4], img.data[i * 4 + 1], img.data[i * 4 + 2]];
       else rgb = regionColor[ri] ?? [0, 0, 0];
@@ -633,7 +714,11 @@ function ColorRow({
                 </option>
               ))}
           </optgroup>
-          <option value={IGNORE}>Ignore (decoration, labels, background)</option>
+          <optgroup label="Not part of the map">
+            <option value={OUTLINE}>Boundary line between areas (not a wall)</option>
+            <option value={MERGE}>Part of the drawing around it (shading, details, text)</option>
+            <option value={IGNORE}>Ignore (background, legend)</option>
+          </optgroup>
           <option value="__new_area">+ New area category…</option>
           <option value="__new_entity">+ New entity category…</option>
         </select>
@@ -769,14 +854,16 @@ function RegionPanel({
         <span className="swatch" style={{ background: cluster.color }} />
         <strong>Region {r.index + 1}</strong>
         <span className="muted">
-          {r.pixelCount} px · now: {effective === IGNORE ? 'ignored' : (categories.find((c) => c.id === effective)?.name ?? 'not assigned')}
+          {r.pixelCount} px · now:{' '}
+          {effective === IGNORE ? 'ignored' : effective === OUTLINE ? 'boundary line' : (categories.find((c) => c.id === effective)?.name ?? 'not assigned')}
         </span>
       </div>
       <div className="row" style={{ marginTop: 6 }}>
         <span>This region only:</span>
         <select value={own ?? ''} onChange={(e) => onAssign(r.id, e.target.value || null)} data-testid="region-assign">
           <option value="">Same as its color</option>
-          <option value="merge">Noise: merge into surroundings</option>
+          <option value={MERGE}>Noise or detail: part of what is around it</option>
+          <option value={OUTLINE}>Boundary line: split between the areas on each side</option>
           {categories
             .filter((c) => c.kind !== 'ignore')
             .map((c) => (
@@ -817,6 +904,12 @@ function CheckStep({
   setAssign: (fn: (a: ImportAssignments) => ImportAssignments) => void;
 }) {
   const small = ambiguities.filter((a) => a.kind === 'small-region') as Extract<Ambiguity, { kind: 'small-region' }>[];
+  const inMarkers = ambiguities.filter((a) => a.kind === 'inside-marker') as Extract<Ambiguity, { kind: 'inside-marker' }>[];
+  const rings = ambiguities.filter((a) => a.kind === 'marker-outline') as Extract<Ambiguity, { kind: 'marker-outline' }>[];
+  const mergeAll = (list: { regionId: string }[]) =>
+    setAssign((a) => ({ ...a, regions: { ...a.regions, ...Object.fromEntries(list.map((s) => [s.regionId, MERGE])) } }));
+  const keepAll = (list: { regionId: string; clusterId: string }[]) =>
+    setAssign((a) => ({ ...a, regions: { ...a.regions, ...Object.fromEntries(list.map((s) => [s.regionId, a.colors[s.clusterId] ?? IGNORE])) } }));
   return (
     <div className="col" data-testid="import-check">
       <h3>Please confirm {ambiguities.length === 0 ? '— all clear' : `(${ambiguities.length} item${ambiguities.length > 1 ? 's' : ''})`}</h3>
@@ -827,22 +920,40 @@ function CheckStep({
           <button
             className="btn small"
             data-testid="merge-all-small"
-            onClick={() => setAssign((a) => ({ ...a, regions: { ...a.regions, ...Object.fromEntries(small.map((s) => [s.regionId, 'merge'])) } }))}
+            onClick={() => mergeAll(small)}
           >
             Treat all {small.length} small spots as noise
           </button>
-          <button
-            className="btn small"
-            onClick={() => setAssign((a) => ({ ...a, regions: { ...a.regions, ...Object.fromEntries(small.map((s) => [s.regionId, a.colors[s.clusterId]])) } }))}
-          >
+          <button className="btn small" onClick={() => keepAll(small)}>
+            Keep them all
+          </button>
+        </div>
+      )}
+      {inMarkers.length > 1 && (
+        <div className="row">
+          <button className="btn small" data-testid="merge-all-inside" onClick={() => mergeAll(inMarkers)}>
+            All {inMarkers.length} spots inside markers are part of the marker
+          </button>
+          <button className="btn small" onClick={() => keepAll(inMarkers)}>
+            Keep them all
+          </button>
+        </div>
+      )}
+      {rings.length > 1 && (
+        <div className="row">
+          <button className="btn small" data-testid="merge-all-rings" onClick={() => mergeAll(rings)}>
+            All {rings.length} rings are only marker outlines
+          </button>
+          <button className="btn small" onClick={() => keepAll(rings)}>
             Keep them all
           </button>
         </div>
       )}
       <div className="col" style={{ maxHeight: '50vh', overflowY: 'auto' }}>
         {ambiguities.map((a, i) => {
-          if (a.kind === 'small-region') {
+          if (a.kind === 'small-region' || a.kind === 'inside-marker' || a.kind === 'marker-outline') {
             const r = analysis.regions.find((x) => x.id === a.regionId)!;
+            const yes = a.kind === 'small-region' ? 'Noise' : a.kind === 'inside-marker' ? 'Part of the marker' : 'Only an outline';
             return (
               <div key={a.regionId} className="listrow" onClick={() => onFocusRegion(a.regionId)} style={{ alignItems: 'flex-start' }}>
                 <span className="swatch" style={{ background: analysis.clusters.find((c) => c.id === a.clusterId)?.color }} />
@@ -852,8 +963,8 @@ function CheckStep({
                     at pixel {Math.round(r.centroid.x)}, {Math.round(r.centroid.y)}
                   </div>
                 </span>
-                <button className="btn small" onClick={(e) => (e.stopPropagation(), onAssignRegion(a.regionId, 'merge'))}>
-                  Noise
+                <button className="btn small" onClick={(e) => (e.stopPropagation(), onAssignRegion(a.regionId, MERGE))} data-testid={`answer-${a.kind}`}>
+                  {yes}
                 </button>
                 <button className="btn small" onClick={(e) => (e.stopPropagation(), onAssignRegion(a.regionId, assign.colors[a.clusterId] ?? IGNORE))}>
                   Keep
@@ -925,6 +1036,7 @@ function ResultPreview({
   conversion,
   source,
   settings,
+  placement,
   categories,
 }: {
   project: EdenProject;
@@ -932,6 +1044,7 @@ function ResultPreview({
   conversion: ConversionResult;
   source: Source;
   settings: ImportSettings;
+  placement: { x: number; y: number; width: number; height: number };
   categories: SemanticCategory[];
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -955,7 +1068,7 @@ function ResultPreview({
       entities: conversion.entities,
       paths: [],
       symmetry: { ...map.symmetry, mode: 'off', overrides: {} },
-      reference: { assetId: 'preview', visible: showImage, opacity: 0.45, x: 0, y: 0, width: settings.mapWidth, height: settings.mapHeight },
+      reference: { assetId: 'preview', visible: showImage, opacity: 0.45, ...placement },
     };
     render(ctx, {
       project: { ...project, categories },
@@ -971,7 +1084,7 @@ function ResultPreview({
       mode: 'blueprint',
       handles: false,
     });
-  }, [project, map, conversion, source, settings, categories, showImage]);
+  }, [project, map, conversion, source, settings, placement, categories, showImage]);
   return (
     <div className="col">
       <div className="import-preview" style={{ background: '#fff' }}>

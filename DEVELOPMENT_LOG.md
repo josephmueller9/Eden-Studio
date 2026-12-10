@@ -248,6 +248,37 @@ left to a person):
   stand-in player (`tools/test/unity-verify.test.ts`, 7 tests), and by compiling against Unity's reference
   assemblies. **Not yet run inside Unity**: the next `npm run unity:verify` on the developer's computer.
 
+### Smart Map Import for maps drawn like the Heroes of Eden map (2026-12-10)
+
+A trial import of the supplied Heroes of Eden map (meanings not yet confirmed by the developer, so this is
+not an acceptance result) showed general gaps, not Heroes-specific ones:
+
+- Dark boundary lines between areas (the map's legend says "Boundary line — NOT a wall") became walls or,
+  when ignored, empty gaps between lanes and jungle. New answer for a color or region: **boundary line**
+  (`OUTLINE`); `splitOutlines` gives every pixel of the line to the nearest area (breadth-first), so the
+  areas meet in its middle. A line between an area and the background goes to the area (the map edge).
+- Emblems drawn in several pieces (MAGISTER: a red disk, a dark-red ring, a red centre and a black label)
+  became 2-4 objectives with a hole under them. Now marker pieces of one kind that touch are one entity at
+  their combined centre (a warning says how many were joined), and the ground under the whole marker is the
+  area around it. A spot drawn inside a marker is asked about (`inside-marker`); details can be answered
+  per color with **part of the drawing around it** (`MERGE`, previously only per region).
+- Turret dots with dark outlines left wall rings in the lanes. Rings around a marker (one area color
+  covering at least 80 % of its border, at most 3× its size, often split into arcs) are asked about
+  (`marker-outline`), with a batch answer.
+- The legend and title around the framed map were imported as walls. `ImportSettings.crop` analyses part
+  of the image; `analysis.suggestedCrop` (largest shape on the background that covers at least 90 % of the
+  image border) is offered as a question with a preview, only when something lies outside the frame or
+  the margins are wide. The source image is still stored whole and placed with `importReferencePlacement`;
+  the map renderer clips the overlay to the map.
+
+On the Heroes map with tentative meanings: one objective for MAGISTER with grove ground under it, no gaps
+along boundary lines, turret rings removed, the legend left out. Still open for acceptance: the developer's
+meanings (yellow dots, magenta marks, corner arcs, the DRAGON emblem, which is drawn as many stripes and
+would be marked region by region or placed after import).
+
+New test map `examples/maps/moba-page.png` (generated, not the developer's map) covers all of this;
+`import-drawings.test.ts` and `importDrawing.spec.ts` test it.
+
 ### Hosted copy for phone and desktop (2026-12-10)
 
 The developer asked for one link that installs on a phone like an app, and one easy launcher on the

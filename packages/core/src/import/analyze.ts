@@ -6,7 +6,7 @@
  * that is always asked from the developer. Pixels and regions the analysis is unsure about are
  * reported so the editor can ask for confirmation instead of guessing silently.
  */
-import type { ImportSettings } from '../schema.js';
+import type { ImageCrop, ImportSettings } from '../schema.js';
 import { type Lab, type Rgb, deltaE, labDistanceToSegment, labToRgb, rgbToHex, rgbToLab } from './color.js';
 
 export interface RasterImage {
@@ -41,6 +41,13 @@ export interface ImportAnalysis {
   height: number;
   sourceWidth: number;
   sourceHeight: number;
+  /** The part of the source image that was analysed, in source pixels (the whole image unless settings.crop is set). */
+  crop: ImageCrop;
+  /**
+   * When the image looks like a map drawn on a plain background with other things around it (a title, a legend,
+   * margins), the box around the map itself, in source pixels. Only a suggestion: the developer is asked.
+   */
+  suggestedCrop?: ImageCrop;
   /** Cluster index per pixel after cleanup (every pixel is labelled after cleanup). */
   labels: Int32Array;
   /** Region index per pixel. */
@@ -64,6 +71,27 @@ export const DEFAULT_IMPORT_SETTINGS: ImportSettings = {
   mapWidth: 120,
   mapHeight: 120,
 };
+
+/** Clamp a crop to the image; undefined when it covers the whole image or is empty. */
+export function normalizeCrop(crop: ImageCrop | undefined, width: number, height: number): ImageCrop | undefined {
+  if (!crop) return undefined;
+  const x = Math.max(0, Math.min(width - 1, Math.round(crop.x)));
+  const y = Math.max(0, Math.min(height - 1, Math.round(crop.y)));
+  const w = Math.max(1, Math.min(width - x, Math.round(crop.width)));
+  const h = Math.max(1, Math.min(height - y, Math.round(crop.height)));
+  if (x === 0 && y === 0 && w === width && h === height) return undefined;
+  return { x, y, width: w, height: h };
+}
+
+/** Copy part of an image. */
+export function cropImage(img: RasterImage, crop: ImageCrop): RasterImage {
+  const out = new Uint8ClampedArray(crop.width * crop.height * 4);
+  for (let y = 0; y < crop.height; y++) {
+    const from = ((crop.y + y) * img.width + crop.x) * 4;
+    out.set(img.data.subarray(from, from + crop.width * 4), y * crop.width * 4);
+  }
+  return { width: crop.width, height: crop.height, data: out };
+}
 
 /** Box-filter downscale with alpha compositing over white (paper). */
 export function downscale(img: RasterImage, maxSide: number): RasterImage {
@@ -221,7 +249,10 @@ function clusterBins(bins: Bin[], tolerance: number): { centers: Center[]; assig
  */
 export function analyzeImage(source: RasterImage, partial: Partial<ImportSettings> = {}): ImportAnalysis {
   const settings: ImportSettings = { ...DEFAULT_IMPORT_SETTINGS, ...partial };
-  const img = downscale(source, settings.workingResolution);
+  const crop = normalizeCrop(settings.crop, source.width, source.height);
+  if (crop) settings.crop = crop;
+  else delete settings.crop;
+  const img = downscale(crop ? cropImage(source, crop) : source, settings.workingResolution);
   const { width: w, height: h } = img;
   const n = w * h;
   const { bins, pixelBins } = buildHistogram(img);
@@ -351,6 +382,8 @@ export function analyzeImage(source: RasterImage, partial: Partial<ImportSetting
     height: h,
     sourceWidth: source.width,
     sourceHeight: source.height,
+    crop: crop ?? { x: 0, y: 0, width: source.width, height: source.height },
+    suggestedCrop: crop ? undefined : suggestCrop(labels, w, h, source.width, source.height),
     labels,
     regionMap,
     clusters: clusters.filter((c) => c.pixelCount > 0),
@@ -362,6 +395,95 @@ export function analyzeImage(source: RasterImage, partial: Partial<ImportSetting
     ],
     settings,
   };
+}
+
+/**
+ * Find the map inside a drawing that has other things around it. The background is the color covering most of the
+ * image border; the map is the largest connected shape of other colors. Suggested only when the background clearly
+ * surrounds the map and something besides margin would be left out, or the margins are wide.
+ */
+function suggestCrop(labels: Int32Array, w: number, h: number, srcW: number, srcH: number): ImageCrop | undefined {
+  if (w < 8 || h < 8) return undefined;
+  const borderCounts = new Map<number, number>();
+  let border = 0;
+  const countBorder = (i: number) => {
+    borderCounts.set(labels[i], (borderCounts.get(labels[i]) ?? 0) + 1);
+    border++;
+  };
+  for (let x = 0; x < w; x++) {
+    countBorder(x);
+    countBorder((h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    countBorder(y * w);
+    countBorder(y * w + w - 1);
+  }
+  let bg = -1;
+  let bgCount = 0;
+  for (const [l, c] of borderCounts) {
+    if (c > bgCount) {
+      bgCount = c;
+      bg = l;
+    }
+  }
+  if (bgCount < 0.9 * border) return undefined;
+
+  // Largest 8-connected component of non-background pixels.
+  const comp = new Int32Array(w * h).fill(-1);
+  const stack: number[] = [];
+  const boxes: { count: number; minX: number; minY: number; maxX: number; maxY: number }[] = [];
+  let other = 0;
+  for (let start = 0; start < w * h; start++) {
+    if (labels[start] === bg || comp[start] >= 0) continue;
+    const id = boxes.length;
+    const box = { count: 0, minX: w, minY: h, maxX: -1, maxY: -1 };
+    boxes.push(box);
+    comp[start] = id;
+    stack.push(start);
+    while (stack.length) {
+      const i = stack.pop()!;
+      const x = i % w;
+      const y = (i - x) / w;
+      box.count++;
+      if (x < box.minX) box.minX = x;
+      if (y < box.minY) box.minY = y;
+      if (x > box.maxX) box.maxX = x;
+      if (y > box.maxY) box.maxY = y;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          const j = yy * w + xx;
+          if (labels[j] === bg || comp[j] >= 0) continue;
+          comp[j] = id;
+          stack.push(j);
+        }
+      }
+    }
+  }
+  if (!boxes.length) return undefined;
+  let main = 0;
+  for (let k = 1; k < boxes.length; k++) if (boxes[k].count > boxes[main].count) main = k;
+  const box = boxes[main];
+  if (box.count < 0.1 * w * h) return undefined; // no single shape stands out as the map
+  // Pixels of other shapes that lie outside the map's box would be left out (a legend, a title).
+  for (let i = 0; i < w * h; i++) {
+    const c = comp[i];
+    if (c < 0 || c === main) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    if (x < box.minX || x > box.maxX || y < box.minY || y > box.maxY) other++;
+  }
+  const margin = Math.max(box.minX, box.minY, w - 1 - box.maxX, h - 1 - box.maxY);
+  if (other < 16 && margin < 0.05 * Math.max(w, h)) return undefined;
+  const fx = srcW / w;
+  const fy = srcH / h;
+  const x0 = Math.max(0, Math.floor(box.minX * fx));
+  const y0 = Math.max(0, Math.floor(box.minY * fy));
+  const x1 = Math.min(srcW, Math.ceil((box.maxX + 1) * fx));
+  const y1 = Math.min(srcH, Math.ceil((box.maxY + 1) * fy));
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
 function majorityFilter(labels: Int32Array, w: number, h: number, passes: number, labelCount: number): void {

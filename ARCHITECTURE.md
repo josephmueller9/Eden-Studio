@@ -66,7 +66,14 @@ and the Unity scene. The studio never needs the server or Unity; both are option
   shapes, zones and entities, keeps an `ImportRecord` (settings, every assignment, created ids) and the
   source image as a project asset shown as an overlay. It never adds, moves or redesigns anything;
   entity markers become entities at their centroid, and the ground under a marker belongs to the
-  area drawn around it.
+  area drawn around it. For maps drawn the way designers draw them: a color or region can be a
+  **boundary line** (`OUTLINE`: `splitOutlines` gives each of its pixels to the nearest area, so areas
+  meet in the middle of the line) or **part of the drawing around it** (`MERGE`: shading, details, text).
+  Marker pieces of one kind that touch (an emblem's rings) become one entity at their combined centre.
+  Spots drawn inside a marker (a label) and thin rings around a marker (an outline) are asked about
+  (`inside-marker`, `marker-outline`), never assumed. `ImportSettings.crop` limits the analysis to part of
+  the image; `analysis.suggestedCrop` proposes the framed map when a title, legend or margin surrounds it
+  (asked, never applied), and `importReferencePlacement` places the whole source image so it lines up.
 - **Editing** (`edit.ts`): paint/erase (area semantics: same-category shapes merge, painting over
   replaces), shapes, entity placement, paths, zones, move/resize/rotate.
 - **Symmetry** (`symmetry.ts`): exact transforms (180° rotation, mirror X, mirror Y) around a configurable

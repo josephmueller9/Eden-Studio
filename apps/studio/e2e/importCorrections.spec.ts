@@ -26,7 +26,7 @@ test('correct ambiguous regions of a hand-drawn map', async ({ page }) => {
 
   // the developer's meaning for each color; nothing is applied until chosen
   const meaning: Record<string, [string, string?]> = {
-    '#fdfdfd': ['Ignore (decoration, labels, background)'],
+    '#fdfdfd': ['Ignore (background, legend)'],
     '#7fc97f': ['Walkable ground'],
     '#acd553': ['Walkable ground'], // yellow highlighter over grass
     '#3c3c3c': ['Wall'],

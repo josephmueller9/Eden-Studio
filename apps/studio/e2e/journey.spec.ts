@@ -38,7 +38,7 @@ test('guided setup, smart map import and color meaning', async ({ page }) => {
   await page.screenshot({ path: 'test-results/import-colors.png' });
   // assign a meaning to every color (suggestions are only applied when clicked)
   const meaning: Record<string, [string, string?]> = {
-    '#ffffff': ['Ignore (decoration, labels, background)'],
+    '#ffffff': ['Ignore (background, legend)'],
     '#7fc97f': ['Walkable ground'],
     '#3c3c3c': ['Wall'],
     '#4a90d9': ['Water'],

@@ -14,6 +14,9 @@
  * moba-clean.png      : crisp digital drawing (anti-aliased edges only)
  * moba-handdrawn.png  : wobbly strokes, a translucent yellow highlighter pass over the top lane,
  *                       per-pixel noise imitating phone-camera compression
+ * moba-page.png       : a different, simpler map drawn the way many designers draw: framed on a page
+ *                       with a legend under it, dark boundary lines (not walls) around the lane, an
+ *                       objective emblem with a ring and a label, and turret dots with dark outlines
  *
  * Usage: node tools/generate-test-maps.mjs
  */
@@ -204,6 +207,36 @@ function drawLayout(c, hand) {
   }
 }
 
+/** A framed map on a page: boundary lines, an emblem with a label, outlined turret dots and a legend. */
+function drawPage(c) {
+  const PAGE = { tan: [252, 229, 197], navy: [30, 61, 83], black: [16, 20, 21], red: [245, 107, 105], darkRed: [148, 24, 23], cyan: [8, 223, 250] };
+  const frame = [[60, 40], [540, 40], [540, 500], [60, 500]];
+  c.polygon(frame, COLORS.ground);
+  // the lane, edged by boundary lines
+  c.polyline([[60, 500], [540, 40]], 64, PAGE.navy);
+  c.polyline([[60, 500], [540, 40]], 52, PAGE.tan);
+  // the page around the frame stays paper (the lane is cut off at the frame)
+  for (const r of [[[0, 0], [600, 0], [600, 40], [0, 40]], [[0, 500], [600, 500], [600, 600], [0, 600]], [[0, 0], [60, 0], [60, 600], [0, 600]], [[540, 0], [600, 0], [600, 600], [540, 600]]])
+    c.polygon(r, COLORS.paper);
+  // the frame itself is a boundary line
+  c.polyline([...frame, frame[0]], 6, PAGE.navy);
+  // walls
+  c.polygon([[110, 90], [230, 80], [250, 130], [120, 150]], PAGE.black);
+  c.polygon([[380, 330], [450, 300], [480, 360], [400, 420]], PAGE.black);
+  // objective emblem: red disk, dark-red ring, red centre, a black label
+  c.circle(170, 300, 40, PAGE.red);
+  c.sdf([130, 260, 210, 340], (x, y) => Math.abs(Math.hypot(x - 170, y - 300) - 27) - 4, PAGE.darkRed);
+  for (let k = 0; k < 5; k++) c.polygon([[150 + k * 9, 295], [156 + k * 9, 295], [156 + k * 9, 306], [150 + k * 9, 306]], PAGE.black);
+  // turrets on the lane, each a cyan dot with a dark outline
+  for (const [x, y] of [[150, 414], [250, 318], [350, 222], [450, 126]]) {
+    c.circle(x, y, 13, PAGE.black);
+    c.circle(x, y, 9, PAGE.cyan);
+  }
+  // legend under the map: a boundary-line sample and a line of text
+  c.polyline([[110, 552], [170, 552]], 6, PAGE.navy);
+  for (let k = 0; k < 14; k++) c.polygon([[190 + k * 16, 545], [201 + k * 16, 545], [201 + k * 16, 560], [190 + k * 16, 560]], PAGE.black);
+}
+
 mkdirSync(OUT, { recursive: true });
 const clean = new Canvas(S, S, COLORS.paper);
 drawLayout(clean, false);
@@ -211,4 +244,7 @@ writeFileSync(join(OUT, 'moba-clean.png'), clean.toPng(0));
 const hand = new Canvas(S, S, COLORS.paper);
 drawLayout(hand, true);
 writeFileSync(join(OUT, 'moba-handdrawn.png'), hand.toPng(7, 7));
+const page = new Canvas(S, S, COLORS.paper);
+drawPage(page);
+writeFileSync(join(OUT, 'moba-page.png'), page.toPng(0));
 console.log(`Wrote test maps to ${OUT}`);

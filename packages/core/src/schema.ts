@@ -190,6 +190,18 @@ export interface ImportSettings {
   /** Map size (meters) the image is mapped to. */
   mapWidth: number;
   mapHeight: number;
+  /**
+   * Part of the image that is the map, in source-image pixels (optional; the whole image when absent).
+   * Used to leave out a title, legend or margin drawn around the map. The source image itself is kept whole.
+   */
+  crop?: ImageCrop;
+}
+
+export interface ImageCrop {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface GameMap {

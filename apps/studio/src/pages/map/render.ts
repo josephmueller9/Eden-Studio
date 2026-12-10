@@ -146,6 +146,10 @@ export function render(ctx: CanvasRenderingContext2D, input: RenderInput): void 
     ctx.save();
     ctx.globalAlpha = ref.opacity * (refLayer?.opacity ?? 1);
     const p = toScreen(v, { x: ref.x, y: ref.y });
+    const m0 = toScreen(v, { x: 0, y: 0 });
+    ctx.beginPath();
+    ctx.rect(m0.x, m0.y, map.width * v.scale, map.height * v.scale);
+    ctx.clip();
     ctx.imageSmoothingEnabled = v.scale * (ref.width / 100) < 40;
     ctx.drawImage(input.reference, p.x, p.y, ref.width * v.scale, ref.height * v.scale);
     ctx.restore();
