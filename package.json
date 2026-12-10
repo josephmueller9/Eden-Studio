@@ -20,7 +20,8 @@
     "unity:meta": "node tools/generate-unity-meta.mjs",
     "unity:check": "node tools/unity-compile-check.mjs",
     "unity:verify": "node tools/unity-verify.mjs",
-    "maps:generate": "node tools/generate-test-maps.mjs"
+    "maps:generate": "node tools/generate-test-maps.mjs",
+    "deploy:pages": "npm run build && node tools/deploy-pages.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

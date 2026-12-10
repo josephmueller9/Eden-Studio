@@ -248,6 +248,24 @@ left to a person):
   stand-in player (`tools/test/unity-verify.test.ts`, 7 tests), and by compiling against Unity's reference
   assemblies. **Not yet run inside Unity**: the next `npm run unity:verify` on the developer's computer.
 
+### Hosted copy for phone and desktop (2026-12-10)
+
+The developer asked for one link that installs on a phone like an app, and one easy launcher on the
+desktop, with no developer steps. Decision: publish the built studio (static, offline-first, projects
+stored on the device) to GitHub Pages from the `gh-pages` branch: https://josephmueller9.github.io/Eden-Studio/.
+The same link installs on the desktop from Edge or Chrome (desktop icon and Start menu entry), which
+needs nothing on the computer.
+
+- `tools/deploy-pages.mjs` (`npm run deploy:pages`) copies `apps/studio/dist` (without source maps) to a
+  fresh `gh-pages` commit and force-pushes it. The app already uses relative paths and hash routing, so
+  it runs under `/Eden-Studio/`.
+- Added PNG icons (192, 512, maskable 512, Apple 180) and the home-screen meta tags; iOS does not use SVG
+  icons. The service worker precaches them.
+- Vercel was not used: deploying files through the connector would pass every built file through the
+  conversation, and the Git-linked project needs a GitHub login connection on the Vercel account.
+- Limits: the hosted copy has no sync server, so devices do not sync and the live Unity connection
+  needs the local `npm start`. Projects move between devices as exported files.
+
 ## Blockers
 
 - ~~**Unity editor not available.**~~ Resolved 2026-12-10: `npm run unity:verify` passes in Unity

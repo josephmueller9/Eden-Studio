@@ -14,6 +14,20 @@ are implemented and tested; the Unity side is compiled and its logic tested outs
 yet been run inside a Unity editor (no Unity in the development environment). See `TESTING.md` for the
 acceptance matrix and the exact steps to finish that verification, and "Known limitations" below.
 
+## Use it without installing anything
+
+Open **https://josephmueller9.github.io/Eden-Studio/**
+
+- **Phone**: open the link, then **Share › Add to Home Screen** (iPhone, Safari) or **⋮ › Add to Home
+  screen / Install app** (Android, Chrome). It opens full screen from its icon like an app.
+- **Computer**: open the link in Edge or Chrome and click **Install** (the icon at the right of the
+  address bar, or **⋯ › Apps › Install Eden Studio**). It gets a desktop icon and a Start menu entry.
+
+After the first visit it works offline. Projects stay on each device (export and import them as files
+to move them). The hosted copy has no sync server: for syncing between devices and the live Unity
+connection, run it from your computer as below. The site is published from this repository with
+`npm run deploy:pages` (it replaces the `gh-pages` branch with the built studio).
+
 ## Quick start
 
 Requirements: Node.js 22 or newer, npm.
