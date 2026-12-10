@@ -361,7 +361,8 @@ a color during import it was hard to see which marks on the map belonged to it.
 
 - ~~**Unity editor not available.**~~ Resolved 2026-12-10: `npm run unity:verify` passes in Unity
   2022.3.62f3 and Unity 6000.6.12f1, standalone player included, on the developer's computer (above).
-  Remaining by hand: `TESTING.md` steps D and E; F is now checked by `unity:verify` (not yet run in Unity).
+  F (live connection) and G (player runs on its own) are checked by `unity:verify -- --build` and passed
+  at edaa176. Remaining by hand: `TESTING.md` steps D (play) and E (edit the scene, then regenerate).
 - ~~**Heroes of Eden map not supplied.**~~ Supplied 2026-12-10. The acceptance test is
   `heroes-acceptance.test`. The image is kept out of the public repository
   (`examples/maps/private/`, git-ignored) until the developer says it may be published.
