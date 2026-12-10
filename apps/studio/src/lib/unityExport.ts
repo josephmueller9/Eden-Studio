@@ -5,7 +5,7 @@
  *     Assets/EdenStudio/Data/<map>.eden-build.json   build manifest per map (TextAsset)
  *     Assets/EdenStudio/Data/<name>.eden.json        the project document (portable source data)
  *     Assets/EdenStudio/Data/eden-autogenerate.json  tells the bridge which scenes to generate
- *     Packages/manifest.json                         built-in modules only (no registry downloads)
+ *     Packages/manifest.json                         built-in modules + Unity's test framework
  *     Packages/com.edenstudio.bridge/...             the Eden Unity bridge, embedded
  *     ProjectSettings/ProjectVersion.txt
  *     README.txt
@@ -23,9 +23,13 @@ const packageFiles = import.meta.glob('../../../../unity/com.edenstudio.bridge/*
 
 export const UNITY_EDITOR_VERSION = '2022.3.62f1';
 
-/** Unity built-in modules the bridge needs; all ship with the editor (no downloads). */
+/**
+ * Unity built-in modules the bridge needs (they ship with the editor), plus Unity's test framework so
+ * the bridge's EditMode tests show up in the Test Runner ("testables").
+ */
 const PACKAGE_MANIFEST = {
   dependencies: {
+    'com.unity.test-framework': '1.1.33',
     'com.unity.modules.ai': '1.0.0',
     'com.unity.modules.physics': '1.0.0',
     'com.unity.modules.imgui': '1.0.0',
@@ -36,8 +40,8 @@ const PACKAGE_MANIFEST = {
     'com.unity.modules.animation': '1.0.0',
     'com.unity.modules.audio': '1.0.0',
     'com.unity.modules.particlesystem': '1.0.0',
-    'com.unity.ugui': '1.0.0',
   },
+  testables: ['com.edenstudio.bridge'],
 };
 
 export function bridgePackageFileCount(): number {

@@ -1,0 +1,156 @@
+// Shared scenario definitions for the Unity bridge parity check.
+// The same scripted commands run in the TypeScript simulation (the reference) and in the C# port
+// that ships in the Unity package; tools/unity-check/SimTests.cs replays them and compares.
+
+/**
+ * Ops:
+ *   { move: [x, y] }                    issue a move command
+ *   { attack: 'monster' }               attack the nearest living unit of that kind
+ *   { interact: '<entity typeId>' }     interact with the nearest entity of that type
+ *   { run: seconds }                    step the simulation (dt 0.05)
+ *   { steps: n }                        step n times
+ *   { snap: true }                      record a snapshot (units + log length)
+ */
+export function scenarios(core) {
+  const { createArena, RULE_RECIPES, createRule } = core;
+  const list = [];
+
+  for (const a of core.ARENAS) {
+    list.push({ name: `${a.id}-idle`, project: createArena(a.id), seed: 1, ops: [{ run: 5 }, { snap: true }] });
+  }
+
+  list.push({
+    name: 'navigation-gap',
+    project: createArena('navigation'),
+    seed: 1,
+    ops: [{ move: [6, 34] }, ...repeat(8, [{ steps: 50 }, { snap: true }]), { interact: 'interaction-point' }, { run: 6 }, { snap: true }],
+    checks: { playerNear: [6, 34, 1], wallBand: true },
+  });
+
+  list.push({
+    name: 'minions-lane',
+    project: createArena('minions'),
+    seed: 2,
+    ops: [...repeat(6, [{ run: 5 }, { snap: true }])],
+    checks: { minMinions: [8, 6] },
+  });
+
+  // Monster camp with the world rules exercised: bounty, loot, buff, a timed announcement and match time.
+  const p = createArena('monsters');
+  p.items.push({ id: 'item_potion', name: 'Potion', rarity: 'common', stats: {}, price: 10 });
+  p.lootTables.push({
+    id: 'loot_wolf',
+    name: 'Wolf loot',
+    ownership: 'killer',
+    entries: [
+      { id: 'le1', kind: 'item', refId: 'item_potion', chance: 0.6, min: 1, max: 1 },
+      { id: 'le2', kind: 'currency', refId: 'gold', chance: 1, min: 5, max: 15 },
+    ],
+  });
+  p.buffs.push({ id: 'buff_haste', name: 'Haste', stat: 'moveSpeed', amount: 0.25, mode: 'percent', duration: 6, kind: 'buff' });
+  const scope = { level: 'project' };
+  p.rules.push(RULE_RECIPES.find((r) => r.id === 'monster-bounty').build(scope));
+  p.rules.push(createRule(scope, {
+    name: 'Wolf loot',
+    trigger: { type: 'entity.died', params: { subjectType: 'monster' } },
+    conditions: [{ type: 'killer.isPlayer', params: {} }, { type: 'random.chance', params: { percent: 70 } }],
+    actions: [{ type: 'loot.roll', params: { lootTableId: 'loot_wolf', recipient: 'killer' } }],
+  }));
+  p.rules.push(createRule(scope, {
+    name: 'Haste on kill',
+    trigger: { type: 'entity.died', params: { subjectType: 'monster' } },
+    actions: [{ type: 'buff.apply', params: { buffId: 'buff_haste', target: 'killer' } }],
+  }));
+  p.rules.push(createRule(scope, {
+    name: 'Ten seconds',
+    trigger: { type: 'match.time', params: { seconds: 10, repeatEvery: 0 } },
+    actions: [{ type: 'message.show', params: { text: 'Ten seconds have passed.' } }],
+  }));
+  list.push({
+    name: 'monsters-rules',
+    project: p,
+    seed: 3,
+    ops: [
+      { move: [27, 25] },
+      { run: 3 },
+      { snap: true },
+      { attack: 'monster' },
+      ...repeat(6, [{ run: 4 }, { snap: true }]),
+      { attack: 'monster' },
+      ...repeat(4, [{ run: 4 }, { snap: true }]),
+      { move: [6, 44] },
+      ...repeat(4, [{ run: 4 }, { snap: true }]),
+    ],
+    checks: { monsterDied: true },
+  });
+  return list;
+}
+
+function repeat(n, ops) {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(...ops);
+  return out;
+}
+
+const r3 = (v) => Math.round(v * 1000) / 1000;
+
+export function snapshot(sim) {
+  return {
+    t: r3(sim.time),
+    log: sim.log.length,
+    ended: sim.ended ? sim.ended.winner : '',
+    units: sim.units.map((u) => ({
+      id: u.id,
+      kind: u.kind,
+      team: u.team,
+      name: u.name,
+      alive: u.alive,
+      state: u.state,
+      x: r3(u.pos.x),
+      y: r3(u.pos.y),
+      hp: r3(u.hp),
+      gold: r3(u.currencies?.gold ?? u.gold ?? 0),
+      xp: r3(u.xp),
+      items: u.inventory.length,
+    })),
+  };
+}
+
+function nearest(sim, list) {
+  const pl = sim.player;
+  let best = null;
+  let bd = Infinity;
+  for (const c of list) {
+    const d = Math.hypot(c.x - pl.pos.x, c.y - pl.pos.y);
+    if (d < bd - 1e-9) {
+      bd = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+/** Runs the ops on the TypeScript simulation and returns the expected trace. */
+export function runReference(core, manifest, sc) {
+  const sim = new core.Simulation(manifest, { seed: sc.seed });
+  const snaps = [];
+  const results = [];
+  for (const op of sc.ops) {
+    if (op.move) results.push(sim.issue({ type: 'move', x: op.move[0], y: op.move[1] }));
+    else if (op.attack) {
+      const t = nearest(sim, sim.units.filter((u) => u.alive && u.kind === op.attack).map((u) => ({ id: u.id, x: u.pos.x, y: u.pos.y })));
+      results.push(t ? sim.issue({ type: 'attack', targetId: t.id }) : 'no target');
+    } else if (op.interact) {
+      const t = nearest(sim, manifest.entities.filter((e) => e.typeId === op.interact).map((e) => ({ id: e.id, x: e.position.x, y: manifest.mapHeight - e.position.z })));
+      results.push(t ? sim.issue({ type: 'interact', entityId: t.id }) : 'no target');
+    } else if (op.run) sim.run(op.run);
+    else if (op.steps) for (let i = 0; i < op.steps; i++) sim.step();
+    else if (op.snap) snaps.push(snapshot(sim));
+  }
+  return {
+    snapshots: snaps,
+    results: results.map((r) => r ?? ''),
+    log: sim.log.map((e) => ({ t: r3(e.t), kind: e.kind, text: e.text, subjectId: e.subjectId ?? '', otherId: e.otherId ?? '', ruleId: e.ruleId ?? '' })),
+    messages: sim.messages.map((m) => m.text),
+  };
+}

@@ -107,6 +107,8 @@ export interface BuildZone {
 
 export interface BuildCondition {
   type: string;
+  /** Plain-language label from the registry (runtimes use it in explanations). */
+  label: string;
   negate: boolean;
   props: BuildProp[];
 }
@@ -254,6 +256,11 @@ export interface BuildManifest {
   agentRadius: number;
   agentHeight: number;
   walkableArea: number;
+  /**
+   * Walkable ground shrunk by the agent radius, as closed rings in engine space (even-odd fill).
+   * Every runtime rasterizes these same rings so grid navigation is identical everywhere.
+   */
+  navigable: BuildRing[];
   warnings: string[];
 }
 
@@ -545,6 +552,7 @@ export function buildManifest(project: EdenProject, mapId: string, options: Buil
     agentRadius: pe.character.radius,
     agentHeight: pe.character.height,
     walkableArea: r3(walkableArea),
+    navigable: offsetGeometry(ground, -pe.character.radius).flatMap((g) => [g.outer, ...g.holes]).map((ring) => ({ points: ring.map((p) => toEngine(p, H, 0)) })),
     warnings,
   };
   const { generatedAt: _g, contentHash: _c, ...hashable } = manifest;
@@ -585,7 +593,7 @@ function compileRules(project: EdenProject, map: GameMap, registry: Registry): B
       triggerType: r.trigger.type,
       triggerProps: toProps(r.trigger.params),
       conditionMode: r.conditionMode,
-      conditions: r.conditions.map((c) => ({ type: c.type, negate: !!c.negate, props: toProps(c.params) })),
+      conditions: r.conditions.map((c) => ({ type: c.type, label: registry.condition(c.type)?.label ?? c.type, negate: !!c.negate, props: toProps(c.params) })),
       actions: r.actions.map((a) => ({ type: a.type, props: toProps(a.params) })),
       overriddenBy: rules.filter((o) => o.overrides === r.id && scopeRank(o.scope) > scopeRank(r.scope)).map((o) => o.id),
       supported: support.supported,
@@ -594,11 +602,14 @@ function compileRules(project: EdenProject, map: GameMap, registry: Registry): B
   });
 }
 
-/** Walkable area shrunk by the agent radius (used for navigation grids). */
+/** Walkable area shrunk by the agent radius (used for navigation grids), as even-odd rings. */
 export function navigableGeometry(manifest: BuildManifest): PolygonGeom[] {
+  if (manifest.navigable) {
+    return manifest.navigable.map((ring) => ({ outer: ring.points.map((p) => fromEngine(p, manifest.mapHeight)), holes: [] }));
+  }
+  // manifests from before the navigable rings existed: rebuild from the ground triangles
   const ground = manifest.meshes.find((m) => m.kind === 'ground');
   if (!ground) return [];
-  // rebuild polygons from triangles: union of all ground triangles
   const tris: PolygonGeom[] = [];
   for (let i = 0; i < ground.triangles.length; i += 3) {
     const pts = [0, 1, 2].map((k) => {
