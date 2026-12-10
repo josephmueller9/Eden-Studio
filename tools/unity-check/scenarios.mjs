@@ -68,6 +68,8 @@ export function scenarios(core) {
     trigger: { type: 'match.time', params: { seconds: 10, repeatEvery: 0 } },
     actions: [{ type: 'message.show', params: { text: 'Ten seconds have passed.' } }],
   }));
+  // fixed rule ids keep the committed test data stable between runs
+  p.rules.forEach((r, i) => (r.id = `rul_scenario${String(i + 1).padStart(2, '0')}`));
   list.push({
     name: 'monsters-rules',
     project: p,

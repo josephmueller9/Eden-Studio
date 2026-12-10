@@ -44,3 +44,12 @@ Keep these files current as you work, separating done from planned:
 - `DEVELOPMENT_LOG.md`, covering decisions, completed work and blockers
 - `TESTING.md`, covering how to run tests, results and tests that cannot run here
 - `README.md`, covering install, desktop/mobile access and Unity setup
+
+## Before finishing any change
+
+- Run `npm run typecheck`, `npm test`, `npm run test:e2e` and, when anything under `packages/core/src/sim`, `packages/core/src/build.ts` or `unity/` changed, `npm run unity:check`. All must pass (rule 15).
+- The browser simulation (`packages/core/src/sim`) and its C# port (`unity/com.edenstudio.bridge/Runtime/Core`) must stay identical: change both, then let the parity check prove it.
+- New files in the Unity package need `.meta` files: `npm run unity:meta`. Each MonoBehaviour/EditorWindow lives in a file of the same name.
+- The build manifest must stay readable by Unity's `JsonUtility` (no `null`, no nested arrays).
+- If the project schema or a generator changes, regenerate `examples/projects/moba-example.eden.json` with `node tools/generate-example-project.mjs`.
+- Record decisions, fixes and blockers in `DEVELOPMENT_LOG.md`; update `TESTING.md` when tests or acceptance status change.

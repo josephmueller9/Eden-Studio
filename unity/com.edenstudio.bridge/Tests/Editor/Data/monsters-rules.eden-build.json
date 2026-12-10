@@ -8,7 +8,7 @@
  "mapId": "map_l0ve1gze02",
  "mapName": "Monster test",
  "generatedAt": "2026-01-01T00:00:00.000Z",
- "contentHash": "bbc5bd4d",
+ "contentHash": "7faaa933",
  "mapWidth": 50,
  "mapHeight": 50,
  "coordinateNote": "Meters, Y up. Map (x, y) -> engine (x, 0, mapHeight - y). Yaw: degrees clockwise from +Z.",
@@ -384,7 +384,7 @@
  "zones": [],
  "rules": [
   {
-   "id": "rul_5cvm94nu0e",
+   "id": "rul_scenario01",
    "name": "Announce kills",
    "scopeLevel": "project",
    "scopeId": "",
@@ -422,7 +422,7 @@
    "unsupportedReason": ""
   },
   {
-   "id": "rul_204yg8zs01",
+   "id": "rul_scenario02",
    "name": "Monster bounty",
    "scopeLevel": "project",
    "scopeId": "",
@@ -504,7 +504,7 @@
    "unsupportedReason": ""
   },
   {
-   "id": "rul_4n1y81h702",
+   "id": "rul_scenario03",
    "name": "Wolf loot",
    "scopeLevel": "project",
    "scopeId": "",
@@ -572,7 +572,7 @@
    "unsupportedReason": ""
   },
   {
-   "id": "rul_swyjjys903",
+   "id": "rul_scenario04",
    "name": "Haste on kill",
    "scopeLevel": "project",
    "scopeId": "",
@@ -618,7 +618,7 @@
    "unsupportedReason": ""
   },
   {
-   "id": "rul_f1h04mqw04",
+   "id": "rul_scenario05",
    "name": "Ten seconds",
    "scopeLevel": "project",
    "scopeId": "",

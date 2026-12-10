@@ -1,0 +1,108 @@
+# Development log
+
+Newest entries last. Each entry separates what was decided, what was completed, and what is blocked.
+"Rule n" refers to the non-negotiable rules in `CLAUDE.md`; "section 3.x" to `PRODUCT_CONSTITUTION.md`.
+
+## 2026-12-10 — Milestone 1: environment, architecture and decisions
+
+**Environment found.** Linux container, Node 22, .NET SDK 8, Chromium with Playwright, network
+limited to package registries (npm, NuGet). No Unity installation, no display, and Unity's download
+servers are not reachable. The referenced notes repository (`LoC-obsidian`) was empty, so
+`MASTER_SPEC.md` is the only source of requirements. The Heroes of Eden map was not supplied.
+
+**Decisions**
+- *Web studio + shared TypeScript core + optional local server + Unity package.* A PWA gives one
+  codebase for desktop and phone (section 3.13), works offline (rule 4) and needs no installation
+  on a phone. All design logic lives in `packages/core` with no DOM or network, so it is testable and
+  reusable by the server, tools and future runtimes. A native desktop wrapper is deferred: the
+  installable PWA covers the need without another dependency.
+- *Project document as the single source of truth*, versioned, with stable ids and a migration table;
+  portable `.eden.json` files include assets (rule 10).
+- *Engine-independent build manifest (`eden-build` v1)* between the studio and Unity (rule 5),
+  designed for Unity's `JsonUtility` (no nulls, no nested arrays) so the Unity package needs no
+  third-party JSON library.
+- *Registry of modules* (entity types, properties, rule triggers/conditions/actions) with per-runtime
+  support flags: no mechanic is hard-coded for Heroes of Eden, every mechanic is configured through
+  data, and unsupported rules are marked instead of ignored (rules 2 and 14).
+- *Symmetry as pure geometry* with ghosts that never touch committed data (rule 6).
+- *Smart Map Import never guesses:* every color needs an explicit meaning, uncertain spots must be
+  confirmed, suggestions are only applied when clicked, and the source image stays in the project
+  (rule 7).
+- *Undo/redo with Immer patches*, autosave to IndexedDB, snapshots with partial restore (rule 9).
+- *Sync with optimistic concurrency and three-way merge;* conflicts are shown, never auto-resolved,
+  and a safety snapshot precedes any replacement (rule 4).
+- *One simulation, two languages.* The browser playtest uses `packages/core/src/sim`; Unity uses a
+  line-by-line C# port. Because Unity cannot run here, the port is verified by replaying scripted
+  scenarios in both and comparing every state and event. This also makes the browser playtest a
+  faithful preview of Unity behavior.
+- *Unity NavMesh at play time with the shared grid as fallback.* The manifest carries the eroded
+  navigable area so grid navigation is identical in every runtime.
+- *Idempotent generation keyed by stable ids* with recorded generated transforms, so regeneration
+  updates in place and keeps the developer's manual work (rule 5).
+- *Unity bridge commands are a fixed set* (generate, play, stop); the server cannot make Unity run code
+  (rule 12).
+- *Unity 2022.3 LTS as export target, 2021.3 as minimum;* built-in render pipeline shaders with a
+  fallback to the active scriptable pipeline's default shader.
+
+## 2026-12-10 — Completed
+
+- Core library (`43e2c01`): schema, registry, geometry, Smart Map Import, symmetry, editing, templates,
+  rules, questions, journey, history, portable files, merge, build manifest, simulation, test maps.
+- Studio (`e716ae6`): guided journey, map designer, import wizard, symmetry tools, world population,
+  rules editor, data pages, art direction playground, playtest, sync client, Unity export.
+- Browser tests (`5936364`): journey and map editing; fixed 3D face winding and selection handles on
+  tiny shapes.
+- Sync server and Unity bridge (`d39264d`): server with revisions, history, assets, manifests and Unity
+  relay; Unity package with C# core, runtime, editor and EditMode tests; parity and compile checks.
+  The parity check first found 5 differences (condition labels, navigation built differently from
+  triangles than from Clipper offsets); fixed by putting labels and the navigable rings in the manifest.
+  C# `Math.Round` (banker's rounding) replaced by JS-compatible rounding.
+- More browser tests (`802fa39`): phone layout, offline reload, two devices with conflicts, visual
+  settings, Unity export and live relay. Defects they found and fixed:
+  - phone: the closed inspector sheet covered the tool bar and bottom navigation; the first map fit
+    used a default size before the canvas was measured;
+  - offline: the service worker missed precached scripts when the host sends `Vary: Origin` and
+    answered with the app page instead of the script (blank page offline);
+  - the studio read a field of the Unity generation report that the bridge never sends;
+  - after resolving conflicts the status claimed "merged without conflicts".
+- Example project and two core fixes (`76fcc9e`):
+  - `examples/projects/moba-example.eden.json`, generated from the representative test map;
+  - Smart Map Import: entity markers left holes in the ground, so imported spawns and camps stood over
+    nothing (a spawn in Unity would have had no floor). The ground under a marker now belongs to the
+    area around it, and the preview says so;
+  - navigation: line of sight sampled points every 12.5 cm and could clip the corner of a blocked cell,
+    which let a minion walk into a turret's footprint on the example map. It now walks every crossed
+    cell exactly, in TypeScript and C#; the parity check replays the full example map.
+- Documentation: `README.md`, `ARCHITECTURE.md`, `TESTING.md` (acceptance matrix, Unity steps),
+  `ROADMAP.md`, `PRODUCT_CONSTITUTION.md` (kept identical to the spec by a test), this log.
+- Added a browser test for correcting ambiguous regions on the hand-drawn map; fixed the parity
+  scenario's random rule ids so committed Unity test data no longer changes on every run.
+
+## Blockers
+
+- **Unity editor not available.** Not installable or runnable in this environment. Mitigation: the
+  package compiles against Unity reference assemblies with 0 warnings, its simulation is verified
+  identical to the studio's (6435 checks), its EditMode tests are written and compiled, and the export
+  and live protocol are tested from the studio side with a stand-in client. Remaining: run
+  `TESTING.md` › "Verification that needs a Unity editor" (A–G) and record the results here.
+- **Heroes of Eden map not supplied.** Acceptance uses `examples/maps/moba-clean.png` and
+  `moba-handdrawn.png`. No claim of validation against the real map is made.
+- **No physical phone.** The phone layout is tested in an emulated Pixel 7 (touch events, viewport).
+
+## Constitution conflicts
+
+None so far. Two places where technical reality shaped the choice closest to the rule:
+- Section 3.13 asks for a desktop application: delivered as an installable PWA rather than a native
+  wrapper (same code, offline capable); native packaging stays on the roadmap.
+- Rule 5 (repeatable Unity generation) is guaranteed by stable ids and tested by EditMode tests that
+  could not be run here; until they run in Unity this is "verified without Unity".
+
+## Latest results (2026-12-10)
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` | clean |
+| `npm test` | 12 files, 79 tests passed |
+| `npm run test:e2e` | 10 passed (9 desktop at 1440×900, 1 phone as Pixel 7) |
+| `npm run unity:check` | 6435 parity checks, 0 failures; Runtime, Editor and EditMode tests compile with 0 warnings, 0 errors; component/file names and `.meta` files OK |
+| Unity editor (EditMode tests, play mode) | not run: Unity unavailable here |
