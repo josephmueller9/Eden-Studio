@@ -534,7 +534,9 @@ function drawHandles(ctx: CanvasRenderingContext2D, v: Viewport, b: Bounds, t?: 
   ctx.moveTo((a.x + c.x) / 2, a.y);
   ctx.lineTo((a.x + c.x) / 2, a.y - 26);
   ctx.stroke();
+  const tiny = c.x - a.x < HANDLE_SIZE * 3 || c.y - a.y < HANDLE_SIZE * 3;
   for (const h of handlePositions(v, b)) {
+    if (tiny && h.id !== 'rot') continue;
     ctx.beginPath();
     if (h.id === 'rot') ctx.arc(h.x, h.y, HANDLE_SIZE / 2 + 1, 0, Math.PI * 2);
     else ctx.rect(h.x - HANDLE_SIZE / 2, h.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);

@@ -107,7 +107,15 @@ export function meshGeometry(m: Pick<BuildMesh, 'vertices' | 'triangles'>): THRE
     pos[i + 2] = -m.vertices[i + 2];
   }
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setIndex(m.triangles);
+  // Mirroring Z (left-handed engine space -> right-handed Three.js space) flips which side of a
+  // triangle is the front, so the winding is reversed to keep top faces up and walls outward.
+  const idx: number[] = new Array(m.triangles.length);
+  for (let i = 0; i < m.triangles.length; i += 3) {
+    idx[i] = m.triangles[i];
+    idx[i + 1] = m.triangles[i + 2];
+    idx[i + 2] = m.triangles[i + 1];
+  }
+  g.setIndex(idx);
   g.computeVertexNormals();
   return g;
 }

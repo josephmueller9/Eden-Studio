@@ -209,6 +209,11 @@ function Designer({ project, map, initialImport }: { project: EdenProject; map: 
     if (!view && size.w > 50) setView(fitView(map, size.w, size.h));
   }, [size, view, map]);
 
+  // exposed for automated end-to-end tests (map coordinates -> screen)
+  useEffect(() => {
+    (window as unknown as { __edenView?: Viewport | null }).__edenView = view;
+  }, [view]);
+
   // reference image
   useEffect(() => {
     let cancelled = false;
@@ -442,7 +447,11 @@ function Designer({ project, map, initialImport }: { project: EdenProject; map: 
     switch (tool) {
       case 'select': {
         if (canTransform && selBox) {
+          // on tiny selections (e.g. one entity at low zoom) the corner handles would cover the
+          // element itself, so only the rotate handle is offered there
+          const tiny = (selBox.maxX - selBox.minX) * view.scale < HANDLE_SIZE * 3 || (selBox.maxY - selBox.minY) * view.scale < HANDLE_SIZE * 3;
           for (const h of handlePositions(view, selBox)) {
+            if (tiny && h.id !== 'rot') continue;
             if (Math.abs(h.x - sp.x) <= HANDLE_SIZE && Math.abs(h.y - sp.y) <= HANDLE_SIZE) {
               if (h.id === 'rot') {
                 const c = { x: (selBox.minX + selBox.maxX) / 2, y: (selBox.minY + selBox.maxY) / 2 };

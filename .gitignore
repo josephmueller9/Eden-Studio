@@ -7,3 +7,4 @@ playwright-report/
 .eden-data/
 tools/.unity-check/
 .DS_Store
+apps/studio/test-results/
