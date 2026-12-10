@@ -47,7 +47,21 @@ namespace EdenStudio.Editor
         static EdenAutoSetup()
         {
             if (Application.isBatchMode) return;
-            EditorApplication.delayCall += () => Run(false);
+            Schedule(0);
+        }
+
+        /// <summary>Runs once Unity has finished importing and compiling (on first open it may still be busy).</summary>
+        static void Schedule(int attempt)
+        {
+            EditorApplication.delayCall += () =>
+            {
+                if ((EditorApplication.isCompiling || EditorApplication.isUpdating) && attempt < 600)
+                {
+                    Schedule(attempt + 1);
+                    return;
+                }
+                Run(false);
+            };
         }
 
         public static AutoGenerateFile ReadList()
