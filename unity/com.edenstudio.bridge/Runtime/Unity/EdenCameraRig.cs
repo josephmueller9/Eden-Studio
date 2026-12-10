@@ -41,14 +41,17 @@ namespace EdenStudio
             Place(1f);
         }
 
+        [Tooltip("Q / E rotate the camera. Games that use those keys turn this off.")]
+        public bool keyRotate = true;
+
         void LateUpdate()
         {
             float dt = Time.unscaledDeltaTime;
 #if ENABLE_LEGACY_INPUT_MANAGER
             float wheel = Input.mouseScrollDelta.y;
             if (Mathf.Abs(wheel) > 0.01f) distance = Mathf.Clamp(distance * (1f - wheel * 0.1f), zoomMin, zoomMax);
-            if (Input.GetKey(KeyCode.Q)) yaw -= 90f * dt;
-            if (Input.GetKey(KeyCode.E)) yaw += 90f * dt;
+            if (keyRotate && Input.GetKey(KeyCode.Q)) yaw -= 90f * dt;
+            if (keyRotate && Input.GetKey(KeyCode.E)) yaw += 90f * dt;
             if (Input.GetKeyDown(KeyCode.Space) && target != null) focus = target.position;
             if (edgePan && !(follow && target != null))
             {

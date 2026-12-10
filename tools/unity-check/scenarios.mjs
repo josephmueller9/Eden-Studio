@@ -61,7 +61,9 @@ export function scenarios(core) {
     name: 'gear-loadout',
     project: locked,
     seed: 7,
-    ops: [{ buy: 'Weapon T1' }, { buy: 'Chest T1' }, { buy: 'Greaves T1' }, { buy: 'Weapon T2' }, { buy: 'Chest T2' }, { buy: 'Greaves T2' }, { buy: 'Lifesteal necklace' }, { run: 2 }, { snap: true }],
+    ops: [{ buy: 'Weapon T1' }, { buy: 'Chest T1' }, { buy: 'Greaves T1' }, { buy: 'Weapon T2' }, { buy: 'Chest T2' }, { buy: 'Greaves T2' }, { buy: 'Lifesteal necklace' }, { run: 2 }, { snap: true },
+      // games with several hero types: their own base HP (items still add on top); purchases for any hero
+      { baseMaxHp: 900 }, { snap: true }, { buyFor: 'Weapon T2' }, { buyFor: 'Helm T1' }, { run: 1 }, { snap: true }],
   });
 
   list.push({
@@ -208,6 +210,11 @@ export function runReference(core, manifest, sc) {
       const v = nearest(sim, manifest.entities.filter((e) => e.typeId === 'vendor').map((e) => ({ id: e.id, x: e.position.x, y: manifest.mapHeight - e.position.z })));
       const item = manifest.items.find((i) => i.name === op.buy);
       results.push(v && item ? sim.issue({ type: 'buy', vendorId: v.id, itemId: item.id }) : 'no target');
+    } else if (op.baseMaxHp) sim.setBaseMaxHp(sim.player, op.baseMaxHp);
+    else if (op.buyFor) {
+      const v = nearest(sim, manifest.entities.filter((e) => e.typeId === 'vendor').map((e) => ({ id: e.id, x: e.position.x, y: manifest.mapHeight - e.position.z })));
+      const item = manifest.items.find((i) => i.name === op.buyFor);
+      results.push(v && item ? sim.buyFor(sim.player, v.id, item.id) : 'no target');
     } else if (op.use) {
       const item = manifest.items.find((i) => i.name === op.use);
       results.push(item ? sim.issue({ type: 'use', itemId: item.id }) : 'no target');

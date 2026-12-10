@@ -516,3 +516,9 @@ The developer asked for "painterly, 3d anime cel shades" and for free Unity Asse
 - **Fix:** Unity only chose the toon shader for the style name "toon", but Eden Studio sends "cel", so cel-shaded projects got the default shader in Unity. Both names now work, and the HUD offers "cel".
 - **Not verified here:** Unity shader compilation (no Unity in this environment). C# compiles under `unity:check`.
 - Heroes of Eden (private) now uses the painterly anime profile.
+
+## 2026-12-10 — Hooks for games built on the bridge
+
+The developer's first game on Eden Studio (a Unity MOBA, kept in their own private repository) needed a few generic hooks:
+- **Simulation (TS + C#):** `SimUnit.baseMaxHp` and `setBaseMaxHp` / `SetBaseMaxHp` (hero types with their own HP; items still add on top), and `buyFor` / `BuyFor` (purchases for any hero, with the same checks as the player's, so bots can shop). Covered by the `gear-loadout` parity scenario (`baseMaxHp`, `buyFor` ops).
+- **Unity runtime:** `EdenGame.Stepped` (after every simulation step) and `Started` events, `EdenGame.ViewOf(unitId)`, `EdenGame.developerKeys` (turns off S/P/Shift+R/+/-), `EdenCameraRig.keyRotate` (turns off Q/E rotation) so games can use those keys.

@@ -56,6 +56,12 @@ namespace EdenStudio
         public string LastCommandResult { get; private set; }
         public float LastCommandAt { get; private set; }
         public bool Paused { get; set; }
+        [Tooltip("Developer keys: S stop, P pause, Shift+R restart, +/- speed. Games with their own controls turn this off.")]
+        public bool developerKeys = true;
+        /// <summary>Raised after every simulation step (games add their own systems here, such as abilities).</summary>
+        public event Action Stepped;
+        /// <summary>Raised after Begin() created a new simulation.</summary>
+        public event Action Started;
         public readonly List<string> ManualMoveWarnings = new List<string>();
 
         sealed class Binding
@@ -140,6 +146,7 @@ namespace EdenStudio
                 cameraRig.target = pl != null && bindings.TryGetValue(pl.id, out b) ? b.view.transform : null;
             }
             CheckManualMoves();
+            if (Started != null) Started();
             Debug.Log("[Eden Studio] Playing \"" + Manifest.mapName + "\" with " + Navigator.Name + " navigation (" + Sim.Units.Count + " units at start).", this);
             return true;
         }
@@ -186,6 +193,7 @@ namespace EdenStudio
                     foreach (var b in bindings.Values) b.prev = b.unit.pos;
                     Sim.Step(StepSeconds);
                     accumulator -= StepSeconds;
+                    if (Stepped != null) Stepped();
                     CheckWalls();
                     TryPendingInteract();
                 }
@@ -200,6 +208,13 @@ namespace EdenStudio
         }
 
         // ------------------------------------------------------------------ views
+
+        /// <summary>The scene object showing a simulation unit (null when it has none).</summary>
+        public Transform ViewOf(string unitId)
+        {
+            Binding b;
+            return unitId != null && bindings.TryGetValue(unitId, out b) && b.view != null ? b.view.transform : null;
+        }
 
         GameObject GeneratedEntity(string entityId)
         {
@@ -569,7 +584,8 @@ namespace EdenStudio
                     Sim.Move(pl.pos.x + rx / len * 1.5, pl.pos.y + ry / len * 1.5);
                 }
             }
-            else if (Input.GetKeyDown(KeyCode.S)) Report(Sim.Stop());
+            if (!developerKeys) return;
+            if (Manifest.player.movement != "keyboard" && Input.GetKeyDown(KeyCode.S)) Report(Sim.Stop());
             if (Input.GetKeyDown(KeyCode.P)) Paused = !Paused;
             if (Input.GetKeyDown(KeyCode.R) && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))) Begin();
             if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)) speed = Mathf.Min(4f, speed * 2f);

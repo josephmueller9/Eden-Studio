@@ -79,6 +79,8 @@ namespace EdenStudio.Core
         public double shield;
         public double shieldReadyAt;
         public List<HealOverTime> heals = new List<HealOverTime>();
+        /// <summary>Max HP before items (heroes: the player's max HP unless a game sets its own with SetBaseMaxHp).</summary>
+        public double baseMaxHp;
 
         public double Currency(string id)
         {
@@ -341,6 +343,7 @@ namespace EdenStudio.Core
             u.name = name;
             u.team = team;
             u.maxHp = pl.maxHp;
+            u.baseMaxHp = pl.maxHp;
             u.hp = pl.maxHp;
             u.damage = pl.damage;
             u.attackRange = pl.attackRange;
@@ -1635,10 +1638,26 @@ namespace EdenStudio.Core
             return 0;
         }
 
+        /// <summary>Gives a hero its own max HP before items (games with several hero types). Keeps the HP fraction.</summary>
+        public void SetBaseMaxHp(SimUnit u, double value)
+        {
+            double frac = u.maxHp > 0 ? u.hp / u.maxHp : 1;
+            u.baseMaxHp = value;
+            RefreshMaxHp(u);
+            u.hp = Math.Min(u.maxHp, Math.Max(u.alive ? 1 : 0, u.maxHp * frac));
+        }
+
+        /// <summary>A purchase by any hero (bots shopping): the same checks as the player's. Null when bought.</summary>
+        public string BuyFor(SimUnit hero, string vendorId, string itemId)
+        {
+            if (!hero.alive || Ended != null) return hero.name + " cannot act right now.";
+            return DoBuy(hero, vendorId, itemId);
+        }
+
         void RefreshMaxHp(SimUnit u)
         {
             double before = u.maxHp;
-            u.maxHp = Manifest.player.maxHp + ItemStat(u, "maxHp");
+            u.maxHp = (u.baseMaxHp != 0 ? u.baseMaxHp : Manifest.player.maxHp) + ItemStat(u, "maxHp");
             if (u.maxHp > before) u.hp += u.maxHp - before;
             u.hp = Math.Min(u.hp, u.maxHp);
         }

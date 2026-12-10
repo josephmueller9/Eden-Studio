@@ -84,6 +84,8 @@ export interface SimUnit {
   shieldReadyAt: number;
   /** Heals over time (potions). */
   heals: { perSecond: number; until: number }[];
+  /** Max HP before items (heroes: the player's max HP unless a game sets its own with setBaseMaxHp). */
+  baseMaxHp: number;
 }
 
 /** Gold lying on the ground. */
@@ -340,6 +342,7 @@ export class Simulation {
       aggroRange: 7,
       bot,
     });
+    u.baseMaxHp = pl.maxHp;
     if (this.match.startingGold > 0) {
       u.currencies.gold = this.match.startingGold;
       u.gold = this.match.startingGold;
@@ -410,6 +413,7 @@ export class Simulation {
       shield: 0,
       shieldReadyAt: 0,
       heals: [],
+      baseMaxHp: 0,
       ...o,
     };
     if (kind === 'structure') u.damage = 0;
@@ -1462,9 +1466,23 @@ export class Simulation {
     return 0;
   }
 
+  /** Gives a hero its own max HP before items (games with several hero types). Keeps the HP fraction. */
+  setBaseMaxHp(u: SimUnit, value: number): void {
+    const frac = u.maxHp > 0 ? u.hp / u.maxHp : 1;
+    u.baseMaxHp = value;
+    this.refreshMaxHp(u);
+    u.hp = Math.min(u.maxHp, Math.max(u.alive ? 1 : 0, u.maxHp * frac));
+  }
+
+  /** A purchase by any hero (bots shopping): the same checks as the player's. Null when bought. */
+  buyFor(hero: SimUnit, vendorId: string, itemId: string): string | null {
+    if (!hero.alive || this.ended) return `${hero.name} cannot act right now.`;
+    return this.buy(hero, vendorId, itemId);
+  }
+
   private refreshMaxHp(u: SimUnit): void {
     const before = u.maxHp;
-    u.maxHp = this.manifest.player.maxHp + this.itemStat(u, 'maxHp');
+    u.maxHp = (u.baseMaxHp || this.manifest.player.maxHp) + this.itemStat(u, 'maxHp');
     if (u.maxHp > before) u.hp += u.maxHp - before;
     u.hp = Math.min(u.hp, u.maxHp);
   }

@@ -174,6 +174,15 @@ static class Program
                     Check(name, r == results[resultIndex], "buy result '" + r + "' vs TS '" + results[resultIndex] + "'");
                     resultIndex++;
                 }
+                else if (op.TryGetProperty("baseMaxHp", out var bh)) sim.SetBaseMaxHp(sim.Player, bh.GetDouble());
+                else if (op.TryGetProperty("buyFor", out var bf))
+                {
+                    var v = Nearest(PlayerPos(sim), manifest.entities.Where(e => e.typeId == "vendor").Select(e => new KeyValuePair<string, Vec2>(e.id, Coords.FromEngine(e.position, manifest.mapHeight))));
+                    var item = manifest.items.FirstOrDefault(i => i.name == bf.GetString());
+                    string r = v == null || item == null ? "no target" : (sim.BuyFor(sim.Player, v, item.id) ?? "");
+                    Check(name, r == results[resultIndex], "buyFor result '" + r + "' vs TS '" + results[resultIndex] + "'");
+                    resultIndex++;
+                }
                 else if (op.TryGetProperty("use", out var use))
                 {
                     var item = manifest.items.FirstOrDefault(i => i.name == use.GetString());
