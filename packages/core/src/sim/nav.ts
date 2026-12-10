@@ -120,17 +120,45 @@ export class NavGrid {
     return null;
   }
 
-  /** Grid line of sight (supercover traversal); true when every touched cell is walkable. */
+  /**
+   * Exact grid line of sight: walks every cell the segment a-b passes through (Amanatides-Woo
+   * traversal) and is true when all of them are walkable. Passing exactly through a cell corner
+   * needs both side cells walkable, like A* (no corner cutting). Point sampling is not enough: a
+   * segment can clip the corner of a blocked cell between two samples. The C# port
+   * (Runtime/Core/Navigation.cs) performs the same operations in the same order.
+   */
   lineOfSight(a: Vec2, b: Vec2): boolean {
+    const cell = this.cell;
+    let cx = Math.floor(a.x / cell);
+    let cy = Math.floor(a.y / cell);
+    if (!this.isCellWalkable(cx, cy)) return false;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
-    const dist = Math.hypot(dx, dy);
-    const steps = Math.max(1, Math.ceil(dist / (this.cell * 0.25)));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      if (!this.isWalkable({ x: a.x + dx * t, y: a.y + dy * t })) return false;
+    const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+    const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+    const tDeltaX = stepX !== 0 ? cell / Math.abs(dx) : Infinity;
+    const tDeltaY = stepY !== 0 ? cell / Math.abs(dy) : Infinity;
+    let tMaxX = stepX > 0 ? ((cx + 1) * cell - a.x) / dx : stepX < 0 ? (cx * cell - a.x) / dx : Infinity;
+    let tMaxY = stepY > 0 ? ((cy + 1) * cell - a.y) / dy : stepY < 0 ? (cy * cell - a.y) / dy : Infinity;
+    for (let guard = 0; guard < 1_000_000; guard++) {
+      const t = Math.min(tMaxX, tMaxY);
+      if (t >= 1) break;
+      if (Math.abs(tMaxX - tMaxY) < 1e-12) {
+        if (!this.isCellWalkable(cx + stepX, cy) || !this.isCellWalkable(cx, cy + stepY)) return false;
+        cx += stepX;
+        cy += stepY;
+        tMaxX += tDeltaX;
+        tMaxY += tDeltaY;
+      } else if (tMaxX < tMaxY) {
+        cx += stepX;
+        tMaxX += tDeltaX;
+      } else {
+        cy += stepY;
+        tMaxY += tDeltaY;
+      }
+      if (!this.isCellWalkable(cx, cy)) return false;
     }
-    return true;
+    return this.isWalkable(b);
   }
 
   /** A* path from a to b (both snapped to walkable cells). Returns null when unreachable. */

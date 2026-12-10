@@ -8,7 +8,7 @@
  "mapId": "map_l0ve1gze02",
  "mapName": "Monster test",
  "generatedAt": "2026-01-01T00:00:00.000Z",
- "contentHash": "0c393784",
+ "contentHash": "bbc5bd4d",
  "mapWidth": 50,
  "mapHeight": 50,
  "coordinateNote": "Meters, Y up. Map (x, y) -> engine (x, 0, mapHeight - y). Yaw: degrees clockwise from +Z.",
@@ -422,7 +422,7 @@
    "unsupportedReason": ""
   },
   {
-   "id": "rul_pdvjb60m01",
+   "id": "rul_204yg8zs01",
    "name": "Monster bounty",
    "scopeLevel": "project",
    "scopeId": "",
@@ -504,7 +504,7 @@
    "unsupportedReason": ""
   },
   {
-   "id": "rul_2dnyqk4n02",
+   "id": "rul_4n1y81h702",
    "name": "Wolf loot",
    "scopeLevel": "project",
    "scopeId": "",
@@ -572,7 +572,7 @@
    "unsupportedReason": ""
   },
   {
-   "id": "rul_yp2o16kf03",
+   "id": "rul_swyjjys903",
    "name": "Haste on kill",
    "scopeLevel": "project",
    "scopeId": "",
@@ -618,7 +618,7 @@
    "unsupportedReason": ""
   },
   {
-   "id": "rul_8b2b5b1r04",
+   "id": "rul_f1h04mqw04",
    "name": "Ten seconds",
    "scopeLevel": "project",
    "scopeId": "",

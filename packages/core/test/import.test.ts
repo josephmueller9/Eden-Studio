@@ -174,6 +174,9 @@ describe('smart map import on the representative MOBA test maps', () => {
       expect(geometryArea(walls)).toBeLessThan(1.1 * (2 * 70 * 50 + 2 * 3277) * 0.04);
       const ground = unionGeometry(res.shapes.filter((s) => s.categoryId === 'cat_walkable').flatMap((s) => s.geometry));
       expect(geometryArea(ground)).toBeGreaterThan(3000);
+      // markers are drawn on the ground: the ground continues under spawns and camps (no holes)
+      for (const e of res.entities) expect(core.pointInGeometry(e.position, ground), `${e.name} stands on ground`).toBe(true);
+      expect(res.warnings.some((w) => w.includes('entity marker'))).toBe(true);
       expect(isGeometrySelfSymmetric(walls, { type: 'rotate-180', origin: { x: 60, y: 60 }, mode: 'guided', overrides: {}, teamMap: {}, templateMap: {}, tolerance: 0.05 })).toBe(false); // strict check
       // relaxed symmetry: rotated walls overlap the original by > 90%
       const { intersectGeometry, transformGeometry } = await_import();

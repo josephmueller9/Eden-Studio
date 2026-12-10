@@ -200,6 +200,24 @@ export function convertImport(input: ConversionInput): ConversionResult {
     owner[r.index] = cur.index;
   }
 
+  // A marker for an entity (spawn, camp, turret...) is drawn on top of the ground around it: the area
+  // under the marker belongs to the region that surrounds it, so markers do not leave holes in the
+  // ground (a spawn standing over nothing). Entities themselves still use only their own pixels.
+  const areaOwner = Int32Array.from(owner);
+  let markersOnGround = 0;
+  for (const r of analysis.regions) {
+    const o = analysis.regions[owner[r.index]];
+    const cat = catById.get(effectiveRegionCategory(analysis, assignments, o) ?? '');
+    if (cat?.kind !== 'entity') continue;
+    const around = surroundingRegion(analysis, o);
+    if (!around) continue;
+    const aroundOwner = analysis.regions[owner[around.index]];
+    const aroundCat = catById.get(effectiveRegionCategory(analysis, assignments, aroundOwner) ?? '');
+    if (!aroundCat || aroundCat.kind === 'entity' || aroundCat.kind === 'ignore') continue;
+    areaOwner[r.index] = aroundOwner.index;
+    if (r.index === o.index) markersOnGround++;
+  }
+
   const shapes: MapShape[] = [];
   const zones: MapZone[] = [];
   const entities: EntityInstance[] = [];
@@ -216,9 +234,10 @@ export function convertImport(input: ConversionInput): ConversionResult {
       continue;
     }
     if (cat.kind === 'ignore') continue;
-    // bbox covering this region and any merged children
+    // bbox covering this region and any merged children (and, for areas, the markers drawn on it)
     const members: number[] = [];
-    for (let i = 0; i < owner.length; i++) if (owner[i] === oi) members.push(i);
+    const own = cat.kind === 'entity' ? owner : areaOwner;
+    for (let i = 0; i < own.length; i++) if (own[i] === oi) members.push(i);
     const bbox = { ...region.bbox };
     for (const m of members) {
       const b = analysis.regions[m].bbox;
@@ -307,6 +326,7 @@ export function convertImport(input: ConversionInput): ConversionResult {
     createdShapeIds: shapes.map((s) => s.id),
     createdEntityIds: entities.map((e) => e.id),
   };
+  if (markersOnGround > 0) warnings.push(`The ground under ${markersOnGround} entity marker(s) was filled with the area drawn around each marker.`);
   return { shapes, zones, entities, record, warnings };
 }
 

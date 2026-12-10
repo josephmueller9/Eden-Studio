@@ -224,17 +224,49 @@ namespace EdenStudio.Core
             return null;
         }
 
+        /// <summary>
+        /// Exact grid line of sight (Amanatides-Woo traversal), identical to NavGrid.lineOfSight in
+        /// packages/core/src/sim/nav.ts: every cell the segment passes through must be walkable, and passing
+        /// exactly through a corner needs both side cells walkable.
+        /// </summary>
         public bool LineOfSight(Vec2 a, Vec2 b)
         {
+            double cell = Cell;
+            int cx = (int)Math.Floor(a.x / cell);
+            int cy = (int)Math.Floor(a.y / cell);
+            if (!IsCellWalkable(cx, cy)) return false;
             double dx = b.x - a.x, dy = b.y - a.y;
-            double dist = Math.Sqrt(dx * dx + dy * dy);
-            int steps = Math.Max(1, (int)Math.Ceiling(dist / (Cell * 0.25)));
-            for (int i = 0; i <= steps; i++)
+            int stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+            int stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+            double tDeltaX = stepX != 0 ? cell / Math.Abs(dx) : double.PositiveInfinity;
+            double tDeltaY = stepY != 0 ? cell / Math.Abs(dy) : double.PositiveInfinity;
+            double tMaxX = stepX > 0 ? ((cx + 1) * cell - a.x) / dx : stepX < 0 ? (cx * cell - a.x) / dx : double.PositiveInfinity;
+            double tMaxY = stepY > 0 ? ((cy + 1) * cell - a.y) / dy : stepY < 0 ? (cy * cell - a.y) / dy : double.PositiveInfinity;
+            for (int guard = 0; guard < 1000000; guard++)
             {
-                double t = (double)i / steps;
-                if (!IsWalkable(new Vec2(a.x + dx * t, a.y + dy * t))) return false;
+                double t = Math.Min(tMaxX, tMaxY);
+                if (t >= 1) break;
+                if (Math.Abs(tMaxX - tMaxY) < 1e-12)
+                {
+                    if (!IsCellWalkable(cx + stepX, cy) || !IsCellWalkable(cx, cy + stepY)) return false;
+                    cx += stepX;
+                    cy += stepY;
+                    tMaxX += tDeltaX;
+                    tMaxY += tDeltaY;
+                }
+                else if (tMaxX < tMaxY)
+                {
+                    cx += stepX;
+                    tMaxX += tDeltaX;
+                }
+                else
+                {
+                    cy += stepY;
+                    tMaxY += tDeltaY;
+                }
+                if (!IsCellWalkable(cx, cy)) return false;
             }
-            return true;
+            return IsWalkable(b);
         }
 
         public List<Vec2> FindPath(Vec2 a, Vec2 b)

@@ -11,6 +11,8 @@
  *   { steps: n }                        step n times
  *   { snap: true }                      record a snapshot (units + log length)
  */
+import { readFileSync } from 'node:fs';
+
 export function scenarios(core) {
   const { createArena, RULE_RECIPES, createRule } = core;
   const list = [];
@@ -82,6 +84,17 @@ export function scenarios(core) {
       ...repeat(4, [{ run: 4 }, { snap: true }]),
     ],
     checks: { monsterDied: true },
+  });
+
+  // The full example project (imported test map, 12 turrets, lanes, camps, rules): a large grid,
+  // lane minions fighting turrets, and the player crossing the map and coming back.
+  const example = core.importPortable(readFileSync(new URL('../../examples/projects/moba-example.eden.json', import.meta.url), 'utf8')).project;
+  list.push({
+    name: 'moba-example',
+    project: example,
+    seed: 4,
+    ops: [{ move: [60, 60] }, ...repeat(8, [{ run: 4 }, { snap: true }]), { attack: 'minion' }, ...repeat(4, [{ run: 4 }, { snap: true }]), { move: [20, 100] }, ...repeat(4, [{ run: 4 }, { snap: true }])],
+    checks: { minMinions: [6, 2] },
   });
   return list;
 }
